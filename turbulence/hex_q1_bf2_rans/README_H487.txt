@@ -1,0 +1,8 @@
+H487: OpenFOAM Foundation 12 SST, exact H485 all-hex topology and H486 developed velocity.
+Extract in NODALS_HEX_BF2_H468_MINIMAL. Requires installed H485/H486 and its .venv_post.
+PREPARE uses source/h486_developed.json (and verifies build metadata if present), reads its exact precursor NPZ and verifies the SHA256. It copies that NPZ into the new OF case. No arbitrary choice of latest precursor. --profile can relocate an identical NPZ. Reads nominal turbulence inlet controls from latest completed developed-inlet case, or shipped H486 case if none. No turbulence profile transfer, matching H486 velocity-only experiment. Inlet U is quadrature face-averaged and flux normalized; not a pointwise FE BC. Cell order is retained, verified against MSH connectivity. OpenFOAM uses SST kOmegaSST, Spalding nut, kqR, omegaWallFunction, noSlip U. Same scheme/solver dictionaries as archived Enayet OF12 (bounded linearUpwindV, scalar upwind, SIMPLEC, no nonorthogonal correctors). No NodalS rebuild.
+Prepare: .venv_post/bin/python PREPARE_H487_OF12.py --ranks 8 --iterations 500 --write-interval 50
+Run: bash RUN_H487_OF12.sh
+Live: .venv_post/bin/python LIVE_H487_OF12.py
+Post: bash POST_H487_OF12.sh [completed time, e.g. 100]
+During run use explicit completed write time; after run omit time. Latest case recorded in H487_LATEST_RUN.txt. No OpenFOAM installed in preparation environment; mesh connectivity, orientation, inlet quadrature and postprocessor tested with synthetic fields, not CFD. Post estimates face-based Is, versus NodalS exact Q1 quadrature, and linearly interpolated axial profiles. Kim absolute swirl amplitude unavailable, normalized Fig17 and separate standard k-epsilon axial profiles only.

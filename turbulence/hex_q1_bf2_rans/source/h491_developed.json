@@ -1,0 +1,10 @@
+{
+  "profile": "/home/jd/Downloads/NODALS_HEX_BF2_H468_MINIMAL/results_h447/H490_SQUARE100D_Y50_TAU_20261207_095725_136445/precursor_post/it_0018/DEVELOPED_INLET.npz",
+  "sha256": "15c342971579496d3454e3f5eead4d7bf845fcc7d6e11a8bb1e432d997cc1fbb",
+  "station": 90.0,
+  "iteration": 18,
+  "nodes": 441,
+  "quads": 400,
+  "Umax": 1.1773384275602663,
+  "centerline": 1.1773384275602663
+}

@@ -1,0 +1,22 @@
+{
+  "hexes": 103936,
+  "nodes": 108693,
+  "flow_dofs": 434772,
+  "section_quads": 896,
+  "core": 16,
+  "rings": 10,
+  "wall_segments": 64,
+  "original_polygon_sides": 32,
+  "wall_faces": 7424,
+  "area": 0.7803612880645129,
+  "original_area": 0.780361288064513,
+  "nominal_yplus_min": 49.65440870710719,
+  "nominal_yplus_max": 50.3761450266423,
+  "nominal_yplus_mean": 50.01226182516347,
+  "min_det": 2.69238964630214e-06,
+  "min_scaled_jacobian": 0.7069385089210047,
+  "mirror": true,
+  "up": 20,
+  "bend": 36,
+  "down": 60
+}

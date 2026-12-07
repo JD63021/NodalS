@@ -1,0 +1,8 @@
+# H472a: same-process PCD bridge
+Apply this additive patch to the working H471B tree. Build `CUDA_ARCH=sm_86 bash BUILD_H472A.sh cuda`. H470, H470C, H471A and H471B libraries are reused. Host build: `bash BUILD_H472A.sh host`; run with `H470_BACKEND=host`.
+
+The original H469 PCD numerical algorithm is retained. CSR matrices and vectors are passed by a native C API from the assembly executable to the new PCD shared library; no matrix exchange directory, answer file, Python numerical solve or second CUDA context for PCD. The Python driver still handles case setup, log history, checkpoints and diagnostics. Same-process host staging remains, as do the per-update S0 hierarchy rebuild and the existing separate device buffers. This is not yet a fully device-resident solver. Physics and quadrature are unchanged. No speedup guarantee.
+
+Host-emulation smoke tests (2 outer updates per mesh) reproduce the original H471B linear iteration counts and residual drops: straight B 21/19, rotated A 6/5, bend B 3/5. All 6 solves met rtol .1. Maximum independent normalized residual discrepancy 9.70e-15. No exchange directories created. Native CUDA compilation/execution has not been tested in this environment.
+
+Run `python3 RUN_H472A.py cases/H472A_SMOKE_RE1M_B.case` then `python3 POST_H472A.py`. For the full comparison use `cases/H472A_RE1M_B_TIMED.case`. Timing JSON `timings_h472a.json`: pcd_export_total includes the auxiliary assembly and staging, pcd_inprocess_solve_total includes native setup, solve and independent residual audit. Inclusive rows overlap. All previously retained checkpoints and original scripts remain untouched.

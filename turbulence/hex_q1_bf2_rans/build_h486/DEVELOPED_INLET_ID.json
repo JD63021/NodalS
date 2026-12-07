@@ -1,0 +1,10 @@
+{
+  "profile": "/home/jd/Downloads/NODALS_HEX_BF2_H468_MINIMAL/results_h447/H486_PIPE100D_Y50_TAU_20261206_174033_558409/precursor_post/it_0030/DEVELOPED_INLET.npz",
+  "sha256": "ad3c869be62398a722057f06329ce930e68e287e56199a9e70ef89d0a3f164ad",
+  "station": 90.0,
+  "iteration": 30,
+  "nodes": 337,
+  "quads": 320,
+  "Umax": 1.1577149819877846,
+  "centerline": 1.1577149819877846
+}

@@ -1,0 +1,10 @@
+{
+  "quadrature_points": 2880,
+  "unmapped": 0,
+  "source_centerline_over_Ub": 1.3462008210042524,
+  "target_scale": 0.9997693406255398,
+  "target_centerline_over_Ub": 1.3458903071649817,
+  "area": 0.7803612880645132,
+  "prescribed_flux": 0.7803612880645132,
+  "kinetic_pressure_over_Ub2": 0.6394415468402516
+}

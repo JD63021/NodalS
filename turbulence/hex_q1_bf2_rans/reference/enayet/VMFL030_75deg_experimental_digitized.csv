@@ -1,0 +1,15 @@
+y_over_D_as_plotted,velocity_m_per_s,point_type
+0.0000,0.0000,wall_endpoint
+0.0481,0.9203,digitized_marker
+0.1994,1.0413,digitized_marker
+0.4003,1.1225,digitized_marker
+0.5502,1.1509,digitized_marker
+0.5997,0.9997,digitized_marker
+0.6492,0.7616,digitized_marker
+0.6988,0.6992,digitized_marker
+0.7497,0.7616,digitized_marker
+0.8006,0.7899,digitized_marker
+0.8501,0.8202,digitized_marker
+0.9010,0.7710,digitized_marker
+0.9505,0.6293,digitized_marker
+1.0000,0.0000,wall_endpoint

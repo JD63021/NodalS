@@ -1,0 +1,16 @@
+{
+  "hexes": 43200,
+  "nodes": 48069,
+  "wall_faces": 8640,
+  "wall_cells": 8208,
+  "min_det": 1.2358194195896815e-05,
+  "min_scaled_jacobian": 0.999762027079906,
+  "wall_thickness_over_D": 0.028077846528173248,
+  "nominal_centroid_yplus": 50.0,
+  "section_area": 1.0,
+  "Re": 72600.0,
+  "nu": 1.3774104683195593e-05,
+  "up": 16,
+  "bend": 72,
+  "down": 20
+}

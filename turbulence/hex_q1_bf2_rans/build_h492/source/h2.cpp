@@ -1,0 +1,10 @@
+#define main h1_reference_main
+#include "main.cpp"
+#undef main
+#include "simple.hpp"
+#ifdef H2_CUDA
+#include "cuda_simple.cuh"
+#define simple simple_gpu
+#endif
+int main(int argc,char**argv){try{std::cout<<std::setprecision(12);if(argc!=13)throw std::runtime_error("usage: nodals_hex_h2 mesh outdir zero|wind nu seq|color sa|ua inner outer alpha picard maxinner damping");Solver solver(read_mesh(argv[1]));std::string out=argv[2],mode=argv[3];solver.nu=std::stod(argv[4]);Options o;std::string sm=argv[5],am=argv[6];if((sm!="seq"&&sm!="color")||(am!="sa"&&am!="ua"))throw std::runtime_error("invalid solver mode");o.colored=sm=="color";o.smooth=am=="sa";o.inner=std::stod(argv[7]);o.outer=std::stod(argv[8]);o.alpha=std::stod(argv[9]);o.picard=std::stod(argv[10]);o.maxinner=std::stoi(argv[11]);o.damping=std::stod(argv[12]);if(!(solver.nu>0&&o.inner>0&&o.outer>0&&o.alpha>0&&o.alpha<=1&&o.picard>0&&o.picard<=1&&o.damping>0&&o.damping<=1&&o.maxinner>0))throw std::runtime_error("invalid options");std::filesystem::create_directories(out);Vec x(solver.nv+solver.N);auto t=std::chrono::steady_clock::now();if(mode!="zero"){Vec wind=x;std::ifstream f(mode);for(double&v:wind)if(!(f>>v))throw std::runtime_error("invalid wind");auto S=solver.assemble(wind);auto y=simple(S,x,o);savevec(out+"/solution.txt",y.x);return y.rel<=o.inner?0:2;}
+ int total=0;double rel=1;int k=0;for(;k<=o.maxouter;k++){auto S=solver.assemble(x);rel=h2_residual(S,x);std::cout<<"H2_PICARD it="<<k<<" rel="<<rel<<std::endl;if(rel<=o.outer||k==o.maxouter||!std::isfinite(rel))break;auto y=simple(S,x,o);total+=y.it;if(!(y.rel<=o.inner))throw std::runtime_error("inner SIMPLE failed");for(size_t i=0;i<x.size();i++)x[i]=(1-o.picard)*x[i]+o.picard*y.x[i];}savevec(out+"/solution.txt",x);std::cout<<"H2_NONLINEAR "<<(rel<=o.outer?"PASS":"FAIL")<<" it="<<k<<" totalSimple="<<total<<" rel="<<rel<<" seconds="<<std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count()<<'\n';return rel<=o.outer?0:2;}catch(const std::exception&e){std::cerr<<e.what()<<'\n';return 1;}}

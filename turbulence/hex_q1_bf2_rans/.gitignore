@@ -1,0 +1,12 @@
+results_h447/
+OF*_runs/
+.venv*/
+__pycache__/
+*.pyc
+*.so
+*.o
+*.log
+*.vtu
+*.vtk
+pcd_export_h*
+!build_h*/source/pcd_export.cpp

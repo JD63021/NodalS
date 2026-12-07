@@ -1,0 +1,13 @@
+{
+  "source_vertices": 385,
+  "source_triangles": 720,
+  "source_unit_bulk_peak": 1.3933743638272378,
+  "target_quadrature_points": 4752,
+  "coverage": 1.0,
+  "target_normalization_factor": 0.9999562919161391,
+  "target_centerline": 1.393313462103694,
+  "target_flux": 0.7831634185775364,
+  "target_area": 0.7831571533203098,
+  "target_flux_weighted_kinetic_pressure": 0.6826154785850838,
+  "source_archive": "NODALS_SECTION.npz"
+}

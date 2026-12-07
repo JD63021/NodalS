@@ -1,0 +1,374 @@
+station,curve,kind,coordinate_over_D,U_over_Ub,source_url
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.496454,0.198119,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.490780,0.263323,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.485106,0.338558,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.479433,0.401254,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.472624,0.446395,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.463546,0.494044,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.452199,0.526646,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.440851,0.546708,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.423830,0.559248,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.406809,0.566771,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.384113,0.576803,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.361418,0.594357,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.338723,0.619436,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.316028,0.649530,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.293333,0.692163,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.270638,0.732288,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.247943,0.777429,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.225248,0.822571,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.196879,0.877743,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.162837,0.937931,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.128794,0.985580,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.089078,1.028213,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.055035,1.050784,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,-0.020993,1.068339,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.013050,1.078370,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.041418,1.083386,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.069787,1.083386,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.103830,1.083386,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.137872,1.078370,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.171915,1.073354,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.205957,1.065831,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.240000,1.058307,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.274043,1.050784,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.308085,1.040752,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.342128,1.028213,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.376170,1.013166,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.398865,1.000627,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.421560,0.985580,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.444255,0.965517,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.461277,0.942947,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.472624,0.915361,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.480567,0.877743,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.486241,0.837618,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.491915,0.784953,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne SST,digitized CFD,0.496454,0.739812,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.496454,0.127900,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.490780,0.235737,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.485106,0.328527,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.479433,0.413793,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.472624,0.486520,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.463546,0.529154,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.452199,0.561755,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.440851,0.581818,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.423830,0.594357,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.406809,0.594357,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.384113,0.584326,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.361418,0.571787,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.338723,0.581818,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.316028,0.611912,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.293333,0.654545,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.270638,0.702194,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.247943,0.774922,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.225248,0.847649,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.196879,0.935423,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.162837,1.013166,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.128794,1.053292,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.089078,1.073354,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.055035,1.083386,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,-0.020993,1.080878,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.013050,1.075862,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.041418,1.068339,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.069787,1.060815,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.103830,1.053292,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.137872,1.045768,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.171915,1.038245,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.205957,1.030721,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.240000,1.023197,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.274043,1.015674,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.308085,1.008150,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.342128,0.995611,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.376170,0.980564,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.398865,0.970533,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.421560,0.952978,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.444255,0.932915,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.461277,0.907837,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.472624,0.880251,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.480567,0.850157,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.486241,0.805016,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.491915,0.739812,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Code_Saturne Rij-EBRSM,digitized CFD,0.496454,0.682132,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.496454,0.263323,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.482837,0.356113,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.462411,0.396238,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.447660,0.486520,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.428369,0.561755,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.409078,0.621944,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.370496,0.672100,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.323972,0.672100,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.287660,0.649530,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.247943,0.624451,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.201418,0.599373,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.177589,0.609404,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.154894,0.631975,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.114043,0.657053,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.072057,0.729781,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.051631,0.782445,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.027801,0.862696,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,-0.010780,0.940439,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.000567,1.008150,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.023262,1.058307,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.044823,1.108464,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.068652,1.133542,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.109504,1.148589,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.146950,1.133542,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.188936,1.133542,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.215035,1.131034,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.249078,1.118495,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.286525,1.108464,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.320567,1.083386,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.363688,1.093417,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.400000,1.080878,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.437447,1.080878,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.489645,0.912853,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,Tanaka LES,digitized LES,0.496454,0.802508,https://simvia-tech.github.io/tutorials-code_saturne/10_turbulence_rans/Inc_Turbulent_Bend_Wallfunctions/FIGURES/bend_comparison.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.498780,0.001892,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.492318,0.030115,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.484563,0.096824,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.474223,0.173796,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.461298,0.250768,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.448374,0.312345,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.435449,0.358528,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.422524,0.386751,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.403137,0.417540,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.383750,0.430368,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.364363,0.430368,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.344976,0.425237,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.325589,0.425237,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.304910,0.425237,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.286815,0.438066,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.267428,0.456026,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.248041,0.491946,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.228654,0.538129,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.209267,0.602272,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.189880,0.666415,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.170493,0.738256,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.151106,0.804965,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.125256,0.905028,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.105869,0.953777,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.086482,1.002526,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.067095,1.033314,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.047708,1.061537,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,-0.028321,1.076932,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.003991,1.089760,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.036302,1.097458,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.068614,1.102589,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.100926,1.102589,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.133238,1.102589,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.165549,1.102589,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.197861,1.100023,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.230173,1.097458,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.262485,1.092326,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.294796,1.084629,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.327108,1.076932,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.359420,1.066669,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.391732,1.053840,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.424043,1.035880,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.449893,1.012789,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.469280,0.976868,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.479619,0.933251,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.487374,0.876805,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.492544,0.794702,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.496422,0.589444,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+phi90_horizontal,SU2 SST,digitized CFD,0.500299,0.007023,https://su2code.github.io/tutorials_files/incompressible_flow/Inc_Turbulent_Bend/images/sudo_phi90_lineplot.png
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.481025,0.952703,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.448767,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.410816,1.087838,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.380455,1.101351,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.342505,1.101351,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.304554,1.101351,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.266603,1.087838,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.228653,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.190702,0.993243,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.152751,0.912162,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.114801,0.831081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.076850,0.750000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.038899,0.702703,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.000949,0.675676,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.037002,0.695946,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.074953,0.750000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.112903,0.831081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.150854,0.918919,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.188805,1.000000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.226755,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.266603,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.306452,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.344402,1.101351,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.382353,1.101351,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.412713,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.446869,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.479127,0.979730,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,-0.471537,1.182432,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,-0.380455,1.202703,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,-0.304554,1.148649,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,-0.228653,1.060811,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,-0.152751,1.000000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,-0.076850,0.858108,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,-0.000949,0.824324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,0.074953,0.844595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,0.150854,0.898649,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,0.226755,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,0.306452,1.162162,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,0.382353,1.209459,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_1D_vertical,Sudo experiment,digitized experiment,0.471537,1.182432,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.481025,0.952703,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.448767,1.047297,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.410816,1.101351,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.380455,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.342505,1.067568,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.304554,1.027027,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.266603,0.979730,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.228653,0.932432,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.190702,0.898649,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.152751,0.891892,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.114801,0.885135,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.076850,0.891892,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.038899,0.898649,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.000949,0.912162,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.037002,0.905405,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.074953,0.891892,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.112903,0.885135,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.150854,0.891892,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.188805,0.912162,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.226755,0.952703,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.266603,1.000000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.306452,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.344402,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.382353,1.101351,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.412713,1.087838,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.446869,1.033784,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.479127,0.959459,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,-0.471537,1.128378,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,-0.380455,1.128378,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,-0.304554,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,-0.228653,0.972973,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,-0.152751,0.912162,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,-0.076850,0.918919,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,-0.000949,0.918919,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,0.074953,0.918919,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,0.150854,0.918919,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,0.226755,0.918919,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,0.306452,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,0.382353,1.155405,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_3D_vertical,Sudo experiment,digitized experiment,0.471537,1.121622,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.481025,0.912162,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.448767,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.410816,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.380455,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.342505,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.304554,1.033784,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.266603,1.013514,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.228653,1.000000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.190702,0.993243,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.152751,0.993243,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.114801,0.993243,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.076850,1.000000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.038899,1.000000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.000949,1.000000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.037002,1.000000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.074953,1.000000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.112903,1.000000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.150854,0.993243,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.188805,0.993243,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.226755,1.000000,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.266603,1.006757,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.306452,1.027027,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.344402,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.382353,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.412713,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.446869,1.020270,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.479127,0.925676,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,-0.471537,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,-0.380455,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,-0.304554,1.047297,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,-0.228653,1.020270,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,-0.152751,1.013514,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,-0.076850,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,-0.000949,1.060811,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,0.074953,1.047297,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,0.150854,1.027027,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,0.226755,1.013514,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,0.306452,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,0.382353,1.114865,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_5D_vertical,Sudo experiment,digitized experiment,0.471537,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.481025,0.858108,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.448767,0.986486,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.410816,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.380455,1.067568,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.342505,1.060811,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.304554,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.266603,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.228653,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.190702,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.152751,1.047297,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.114801,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.076850,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.038899,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.000949,1.027027,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.037002,1.033784,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.074953,1.033784,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.112903,1.033784,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.150854,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.188805,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.226755,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.266603,1.047297,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.306452,1.047297,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.344402,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.382353,1.060811,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.412713,1.040541,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.446869,0.993243,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.479127,0.885135,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,-0.471537,1.020270,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,-0.380455,1.101351,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,-0.304554,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,-0.228653,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,-0.152751,1.067568,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,-0.076850,1.060811,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,-0.000949,1.087838,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,0.074953,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,0.150854,1.060811,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,0.226755,1.060811,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,0.306452,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,0.382353,1.101351,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_7D_vertical,Sudo experiment,digitized experiment,0.471537,1.020270,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.481025,0.810811,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.448767,0.932432,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.410816,1.006757,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.380455,1.033784,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.342505,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.304554,1.060811,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.266603,1.067568,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.228653,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.190702,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.152751,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.114801,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.076850,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.038899,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,-0.000949,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.037002,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.074953,1.081081,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.112903,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.150854,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.188805,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.226755,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.266603,1.074324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.306452,1.067568,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.344402,1.054054,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.382353,1.033784,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.412713,1.006757,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.446869,0.939189,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,OpenFOAM standard k-epsilon,digitized CFD,0.479127,0.824324,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,-0.471537,0.979730,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,-0.380455,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,-0.304554,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,-0.228653,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,-0.152751,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,-0.076850,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,-0.000949,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,0.074953,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,0.150854,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,0.226755,1.094595,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,0.306452,1.108108,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,0.382353,1.087838,https://figures.academia-assets.com/33832587/figure_006.jpg
+downstream_10D_vertical,Sudo experiment,digitized experiment,0.471537,0.966216,https://figures.academia-assets.com/33832587/figure_006.jpg

@@ -1,0 +1,21 @@
+{
+  "baseline": "H492",
+  "optional_experiments": [
+    "H493",
+    "H496"
+  ],
+  "included_source_snapshots": [
+    478,
+    479,
+    481,
+    483,
+    484,
+    485,
+    486,
+    491,
+    492,
+    493,
+    496
+  ],
+  "source_export": "local generated translation units and frozen inlet headers; no replay of transforms"
+}
