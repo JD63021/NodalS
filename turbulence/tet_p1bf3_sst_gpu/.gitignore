@@ -1,0 +1,24 @@
+# Generated build products and local run data (this solver only)
+__pycache__/
+*.py[cod]
+*.o
+*.a
+*.so
+*.so.*
+*.ptx
+*.cubin
+nodals_hxt5b_fp64*
+nodals_hxt5b_fp32*
+/results/
+*.log
+*.vtu
+*.vtk
+*.msh
+*.npz
+*.npy
+*.tar
+*.tar.gz
+*.zip
+/*_INLET.csv
+/*_MESH_AUDIT.json
+/external_support/
