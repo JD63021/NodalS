@@ -1,0 +1,254 @@
+# Y150 first-cell centroid; Re1M nodal tau settings preserved.
+[mesh]
+format = msh2
+path = PIPE50_GLOBALSYM_RE10M_Y150.msh
+diameter = 0.0889
+
+[physics]
+density = 1
+reynolds = 10000000
+kinematic_viscosity = 1.460735e-5
+
+[inlet.main]
+mode = velocity
+velocity = (0,0,1643.121484814398)
+profile_csv = 
+profile_mapping = exact
+profile_flux = preserve
+
+[outlet.main]
+type = open
+
+[wall.main]
+type = spalding
+
+[initialization]
+mode = plug
+
+[wall_distance]
+method = geometric
+
+[wall_sampling]
+mode = ray_trace
+initial_distance = first_cell_centroid
+corner_angle_degrees = 45
+thin_channel_policy = centroid_fallback_warn
+max_crossings = 4096
+bary_tolerance = 1e-9
+
+[wall_function]
+law = spalding
+samples = 1
+spalding_sample_scale = auto
+zero_limit = true
+nitsche_gamma = 1e-6
+face_spalding = true
+frozen_wall_cache = true
+shared_wall_state = true
+integral_utau = true
+integral_nq = 12
+boundary_form = existing
+tangential_consistency = off
+consistency_viscosity = nu
+
+[omega_wall]
+method = of_auto
+sample_index = 3
+sample_scale = auto
+gamma = 100000
+production = false
+stage41_mode = trace_log_strong
+trace_gamma = 100000
+
+[sst]
+state_space = q1
+compact_p1 = false
+intensity = 0.05
+length_ratio = 0.07
+ur_k = 0.7
+ur_omega = 0.7
+k_solver = fgmres-fgs
+omega_solver = fgmres-fgs
+k_sweeps = 2
+omega_sweeps = 2
+check_every = 0
+compact_quad = 4
+omega_reaction_lumped = true
+
+[simple]
+max_iterations = 500
+physical_gate = false
+ur_u = 0.7
+ur_p = 0.99
+simple_tol = 0.01
+continuity_atol = 1e-6
+plateau_tol = 1e-4
+plateau_samples = 5
+
+[solver.u]
+method = m3-fgs
+sweeps = 2
+omega = 0.7
+rtol = 1e-6
+atol = 0
+max_iterations = 800
+restart = 30
+
+[solver.p]
+method = pcg_amg
+rtol = 1e-3
+atol = 1e-12
+max_iterations = 400
+
+[amg]
+hierarchy = cf
+coarsening = pmis
+strength = classical-negative
+interpolation = exti
+theta = 0.25
+terminal = 1000
+smoother = mcgs
+fine_mode = explicit
+fine_sweeps = 1
+coarse_sweeps = 1
+
+[supg]
+momentum = false
+k = false
+omega = false
+tau_scale = 0.05
+nu_fd_rel = 0.001
+k_tau_scale = 0.05
+omega_tau_scale = 0.05
+
+[grad_div]
+enabled = true
+method = full_grad_div
+gamma = 0.1
+audit = true
+
+[restart]
+path = 
+
+[output]
+console = compact
+print_every = 1
+metrics_every = 1
+diagnostics_every = 0
+legacy_final_diagnostics = false
+vtu_every = 50
+checkpoint_every = 50
+profile = false
+profile_audit = false
+live_monitor = true
+monitor_refresh_seconds = 1
+monitor_pressure_scale = 1.0
+
+[adaptive_sampling]
+enabled = false
+first_refresh = 10
+refresh_every = 1000
+max_refreshes = 1
+target_spalding_yplus = 300
+target_omega_yplus = 300
+min_scale = 0.02
+max_scale = 0.90
+mode = line
+min_yplus = 30
+
+[environment]
+nodals_reciprocal_tau = 1
+sst22d4i3a_schur = 0
+pressure_gauge = pin
+nodals_predictor_audit = 0
+sst_p1_l1_calib_dir = 
+sst_p1_l1_k_boost = 1.0
+sst_p1_l1_omega_boost = 1.0
+nodals_m3_inplace_csr = 1
+nodals_m3_inplace_parity = 0
+nodals_m3_structured_vector = 0
+nodals_m3_structured_parity = 0
+nodals_amg_rowless = 0
+nodals_q1_tet_slot16 = 0
+sst_p1_l1_allow_uncalibrated = 1
+nodals_schur_diag_policy = bf3_axis_null
+nodals_tet_nut_integration = tet24
+nodals_spalding_bf3_weight = 1.0
+nodals_omega_trace_target = legacy
+nodals_spalding_fit_objective = absolute_yplus
+nodals_spalding_sampling_mode = discrete5
+nodals_spalding_ray_gauss_order = 4
+nodals_f2_traction_mode = lagged_target
+nodals_f2_traction_audit = 1
+nodals_face_yplus_export = 1
+nodals_spalding_ray_yplus_min = 30
+nodals_spalding_ray_face_rays = 1
+nodals_spalding_ray_budget = 12
+nodals_tau_bounded_local = 1
+nodals_tau_omega_cap_factor = 1000
+nodals_tau_step_factor = 2
+nodals_omega_reaction_lumped = 1
+
+[solver.monolithic]
+schur_omega = 1.0
+schur_amg_cycles = 1
+global_pressure_schur = true
+continue_on_rtol_miss = true
+vanka_gmres_restart = 2
+enabled = true
+vanka_solver = gmres_matrixfree
+vanka_sweep_mode = additive
+vanka_gmres_iterations = 2
+vanka_sweeps = 2
+vanka_omega = 0.7
+rtol = 0.001
+atol = 1e-12
+restart = 12
+max_iterations = 100
+linear_form = correction
+field_coupling = nse_only
+preconditioner_precision = fp32
+
+[native]
+amg-mcgs-order = symmetric
+amg-mcgs-fine-sweeps = 1
+amg-mcgs-coarse-sweeps = 1
+amg-mcgs-omega = 1.0
+sst-k-linear-rtol = 0.1
+sst-k-linear-atol = 1e-12
+sst-omega-linear-rtol = 0.1
+sst-omega-linear-atol = 1e-12
+sst-linear-max = 50
+sst-fgmres-restart = 12
+sst-fgs-sweeps = 1
+
+[convection]
+form = advective
+
+[stress]
+form = deviatoric
+
+[convergence]
+metric = both
+relative_tolerance = 0.001
+window_iterations = 501
+require_residuals = true
+
+[pipe_monitor]
+enabled = true
+segment_report_every = 100
+report_every = 10
+
+[wall_normal]
+method = averaged_nodal_mean_bf3
+normal_weight = area
+rank_tolerance = 1e-10
+audit = true
+audit_every = 10
+
+[momentum_cip]
+enabled = false
+method = wall_tangential
+strength = 0.01
+audit = true
+
