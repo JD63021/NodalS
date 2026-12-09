@@ -4,6 +4,7 @@ import time
 import numpy as np
 from scipy.sparse import csr_matrix,coo_matrix,diags,bmat,block_diag,vstack
 from host_parallel import HostOps
+from pressure_cache import PressureCache
 from nodal_blocks import native_inverse,audit_inverse
 from g4b_ops import ReductionPlans,HostReduction
 from host_memory import sample,values_like,graph_only,slots,colors_bounded,wall_keys
@@ -13,15 +14,20 @@ class ElementParams(ct.Structure): _fields_=[('nu',ct.c_double),('gd',ct.c_doubl
 class DeviceFlow(ct.Structure):
  _fields_=[(k,P) for k in ("a","d","g","c","diag","iv","f","h")]+[(k,ct.c_int) for k in ("device","nv","np","az","dz","gz","cz")]
 class Native:
- def __init__(self,X,E,mask,p,backend,dist,optimized=False,amg_refresh="cached",persistent=False,compact=False,fast_interior=False,compact_walls=False,dist_offsets=None,host_lean=False,host_threads=0,g4b_backend="host",audit_g4b=False,g4c2=False,g4c2_audit=False,nut_projection="baseline"):
+ def __init__(self,X,E,mask,p,backend,dist,optimized=False,amg_refresh="cached",persistent=False,compact=False,fast_interior=False,compact_walls=False,dist_offsets=None,host_lean=False,host_threads=0,g4b_backend="host",audit_g4b=False,g4c2=False,g4c2_audit=False,nut_projection="baseline",scalar_execution="mixed"):
   if nut_projection not in ("baseline","dedicated"):raise ValueError("unknown nut_projection")
   self.nut_projection=nut_projection;self.nut_den=None
-  self.host_lean=bool(host_lean);self.host_ops=HostOps(host_threads) if host_threads else None;self.host_samples={};self.host_cycle_samples={}
+  if scalar_execution not in ('mixed','split'):raise ValueError('invalid scalar_execution')
+  self.scalar_execution=scalar_execution;self.scalar_groups=None;self.scalar_nbulk=0
+  if scalar_execution=='split':
+   if not p.bf or optimized not in (True,'stabilization_high'):raise ValueError('scalar split requires BF3 and 4/27 quadrature')
+   bulk=np.flatnonzero(mask==0);wall=np.flatnonzero(mask!=0);self.scalar_nbulk=len(bulk);self.scalar_groups=arr(np.concatenate((bulk,wall)),np.int32)
+  self.host_lean=bool(host_lean);self.host_ops=HostOps(host_threads) if host_threads else None;self.host_samples={};self.host_cycle_samples={};self.pressure_cache=None
   self.g4c2=bool(g4c2);self.g4c2_audit=bool(g4c2_audit or backend=="cpu");self.g4c2_pending=False;self.g4c2_norms=None;self.g4c_static_B=None;self.g4b_backend=g4b_backend;self.audit_g4b=bool(audit_g4b);self.g4b_fused=None;self.g4b_bc=g4b_backend in ("bc","native","flow");self.g4b_static=g4b_backend in ("static","native","flow")
   if g4b_backend not in ("host","bc","static","native","flow"):raise ValueError("unknown g4b_backend")
   if g4b_backend!="host" and (not compact or not optimized or persistent or not self.host_ops):raise ValueError("G4B requires optimized compact nonpersistent flow and host symbolic setup")
   self.persistent=bool(persistent);self.compact=bool(compact);self.fast_interior=int(fast_interior);self.advanced=bool(persistent or compact or fast_interior or compact_walls);self.last_nodal_blocks=None;self.wall_keys=wall_keys(mask) if self.host_lean else np.flatnonzero((mask[:,None] & (1<<np.arange(4)))!=0);self.retained_flow=0;self.cycle_peak=0;self.pmis_active=False;self.pmis_retained=0;self.pmis_levels=[];self.pmis_complexity=[0.,0.];self.direct_graph=None;self.optimized=optimized;self.quad_mode=2 if optimized=="full" else (3 if optimized=="stabilization_high" else int(bool(optimized)));self.amg_refresh=amg_refresh;self.static_flow=None;self.static_scalar=None;self.schur_graphs=None;self.dist=arr(dist);self.dist_offsets=None if dist_offsets is None else arr(dist_offsets,np.int32);self.stats={};self.peak=0;self.phase_peak={};self.color_cache=None
-  if os.environ.get("NODALS_BF3_MOMENTS","stabilized") not in ("lowrank","analytic","stabilized","fp32","full32","full32_direct"):raise ValueError("unknown BF3 moments variant")
+  if os.environ.get("NODALS_BF3_MOMENTS","stabilized") not in ("lowrank","analytic","stabilized","fp32","full32","full32_direct","full32_wall_split"):raise ValueError("unknown BF3 moments variant")
   self.n=len(X);self.ne=len(E);self.x=arr(X);self.cells=arr(np.c_[E,mask],np.int32);self.p=p;self.lib=ct.CDLL(str(ROOT/'build'/('librans_'+os.environ.get('NODALS_BF3_MOMENTS','stabilized')+('_cpu' if backend=='cpu' else '')+'.so')));self.sol=ct.CDLL(str(ROOT/'build'/('libsimple_cpu.so' if backend=='cpu' else 'libsimple.so')));assert self.sol.simple_is_cuda()==(backend=='gpu') and self.lib.rans_is_cuda()==(backend=='gpu')
   self.lib.rans_flow.argtypes=[ct.c_int,ct.c_int,P,P,P,P,P,ElementParams,ct.POINTER(Desc),ct.POINTER(P),P,P,P,ct.c_int]
   self.lib.rans_scalar.argtypes=[ct.c_int,ct.c_int,P,P,P,P,P,P,ElementParams,Desc,ct.c_int,P,P,P,P,P,ct.c_int]
@@ -32,6 +38,9 @@ class Native:
   self.lib.rans_scalar_g4d1.argtypes=[ct.c_int,ct.c_int]+[P]*6+[ElementParams,Desc,ct.c_int,ct.c_int,P,ct.c_int,P,Desc]+[P]*4+[ct.c_double,ct.c_int,ct.POINTER(ct.c_int),ct.POINTER(ct.c_double)]+[P]*6+[ct.c_int]
   self.lib.rans_scalar_g4d1.restype=ct.c_int
   self.lib.rans_nut_project.argtypes=[ct.c_int,ct.c_int]+[P]*6+[ElementParams,ct.c_int,P,ct.c_int,P,P,P,ct.c_int];self.lib.rans_nut_project.restype=ct.c_int
+  if self.scalar_execution=='split':
+   self.lib.rans_scalar_split.argtypes=self.lib.rans_scalar_packed.argtypes[:-2]+[P,ct.c_int]+self.lib.rans_scalar_packed.argtypes[-2:];self.lib.rans_scalar_split.restype=ct.c_int
+   self.lib.rans_scalar_split_profile.argtypes=[P];self.lib.rans_scalar_split_profile.restype=None
   self.lib.rans_scalar_profile.argtypes=[P];self.lib.rans_scalar_profile.restype=None
   self.lib.rans_bic.argtypes=[Desc,P,P,P,ct.c_double,ct.c_int,ct.POINTER(ct.c_int),ct.POINTER(ct.c_double),P,ct.c_int]
   self.sol.simple_solve.argtypes=[ct.POINTER(Desc),ct.POINTER(Level),ct.c_int,P,ct.c_int,P,P,P,P,P,P,P,Params,ct.POINTER(Result),ct.POINTER(ct.c_int),P,ct.c_int]
@@ -67,7 +76,7 @@ class Native:
    v=self.pattern[1];m[0]=values_like(v) if self.host_lean else csr_matrix((np.zeros_like(v.data),v.indices,v.indptr),shape=v.shape,copy=False)
   d=(Desc*5)(*[desc(v,keep) for v in m]);rhs=np.zeros(3*self.n);states=np.zeros((len(self.wall_keys),8) if self.advanced else (self.ne,4,8));u=arr(u);nut=arr(nut);k=arr(k);vals=(P*5)(*[ptr(v.data) for v in m]);key="static_flow_setup" if variant==2 else "flow_assembly"
   if self.advanced:
-   cm=2 if static_row>=0 else int(self.compact);nb=np.zeros((self.n,3,3));times=np.zeros(8)
+   cm=2 if static_row>=0 else int(self.compact);nb=np.zeros((self.n,3,3));times=np.zeros(11)
    args=(self.n,self.ne,ptr(self.cells),ptr(self.x),ptr(u),ptr(nut),ptr(k),self.p,d,vals,ptr(rhs),ptr(states),variant,int(self.persistent and variant!=2),cm,static_row,int(self.fast_interior),ptr(nb),ptr(times))
    if self.g4b_static and variant!=2:
     a,b,bt,cross,snb=self.static_flow;fixed=(Desc*4)(*[desc(v,keep) for v in (a,b,bt,cross)]);gs=np.zeros(7)
@@ -85,7 +94,7 @@ class Native:
    else:self.check(self.lib.rans_flow_advanced(*args,self.msg,1024))
    if cm==1:self.last_nodal_blocks=nb
    if variant!=2:
-    for nm,v in zip(('flow_native_alloc','flow_native_upload_zero','flow_native_kernel','flow_native_download','g5_bulk_kernel','g5_wall_kernel','g5_bulk_cells','g5_wall_cells'),times):self.stats[nm]=self.stats.get(nm,0)+float(v)
+    for nm,v in zip(('flow_native_alloc','flow_native_upload_zero','flow_native_kernel','flow_native_download','g5_bulk_kernel','g5_wall_kernel','g5_bulk_cells','g5_wall_cells','bf3_volume_only','wall_state_fp64','wall_traction_fp64'),times):self.stats[nm]=self.stats.get(nm,0)+float(v)
   else:self.check(self.lib.rans_flow_variant(self.n,self.ne,ptr(self.cells),ptr(self.x),ptr(u),ptr(nut),ptr(k),self.p,d,vals,ptr(rhs),ptr(states),variant,self.msg,1024))
   self.record(key,t,self.lib.rans_peak_bytes(),True);return m,rhs,states
  def flow(self,u,nut,k,reduce=None,pressure=None):
@@ -148,9 +157,16 @@ class Native:
   for k,v in [('g4b_bc_symbolic',symbolic),('g4b_bc_audit',audit)]:self.stats[k]=self.stats.get(k,0)+v
   return M,act
  def _scalar(self,u,k,tau,mode):
-  t=time.perf_counter();u=arr(u);k=arr(k);tau=arr(tau);m=values_like(self.scalar_pattern) if self.host_lean else self.scalar_pattern.copy();keep=[];d=desc(m,keep);rhs=np.zeros(self.n);num=rhs.copy();den=rhs.copy();args=(self.n,self.ne,ptr(self.cells),ptr(self.x),ptr(u),ptr(k),ptr(tau),ptr(self.dist),self.p,d,mode,ptr(m.data),ptr(rhs),ptr(num),ptr(den),self.quad_mode);self.check(self.lib.rans_scalar_variant(*args,self.msg,1024) if self.dist_offsets is None else self.lib.rans_scalar_packed(*args,ptr(self.dist_offsets),self.dist.size,self.msg,1024));elapsed=time.perf_counter()-t;self.record("static_scalar_setup" if mode==3 else ("nut_projection" if mode==2 else "scalar_assembly"),t,self.lib.rans_peak_bytes(),True)
+  t=time.perf_counter();u=arr(u);k=arr(k);tau=arr(tau);m=values_like(self.scalar_pattern) if self.host_lean else self.scalar_pattern.copy();keep=[];d=desc(m,keep);rhs=np.zeros(self.n);num=rhs.copy();den=rhs.copy();args=(self.n,self.ne,ptr(self.cells),ptr(self.x),ptr(u),ptr(k),ptr(tau),ptr(self.dist),self.p,d,mode,ptr(m.data),ptr(rhs),ptr(num),ptr(den),self.quad_mode);
+  if self.scalar_execution=='split' and mode in (0,1):
+   self.check(self.lib.rans_scalar_split(*args,None if self.dist_offsets is None else ptr(self.dist_offsets),self.dist.size,ptr(self.scalar_groups),self.scalar_nbulk,self.msg,1024))
+  else:self.check(self.lib.rans_scalar_variant(*args,self.msg,1024) if self.dist_offsets is None else self.lib.rans_scalar_packed(*args,ptr(self.dist_offsets),self.dist.size,self.msg,1024))
+  elapsed=time.perf_counter()-t;self.record("static_scalar_setup" if mode==3 else ("nut_projection" if mode==2 else "scalar_assembly"),t,self.lib.rans_peak_bytes(),True)
   name={0:"k",1:"tau",2:"nut",3:"static_scalar"}[mode];profile=np.zeros(3);self.lib.rans_scalar_profile(ptr(profile));self.stats[name+"_assembly_total"]=self.stats.get(name+"_assembly_total",0)+elapsed
   for stage,value in zip(("alloc_upload","kernel","download"),profile):self.stats[name+"_"+stage]=self.stats.get(name+"_"+stage,0)+float(value)
+  if self.scalar_execution=='split' and mode in (0,1):
+   split=np.zeros(2);self.lib.rans_scalar_split_profile(ptr(split))
+   for stage,value in zip(('interior_kernel','wall_kernel'),split):self.stats[name+'_'+stage]=self.stats.get(name+'_'+stage,0)+float(value)
   return num/den if mode==2 else (m,rhs)
  def _nut_dedicated(self,u,k,tau):
   t=time.perf_counter();u=arr(u);k=arr(k);tau=arr(tau);num=np.zeros(self.n);first=self.nut_den is None;den=np.zeros(self.n) if first else None
@@ -199,7 +215,19 @@ class Native:
   t=time.perf_counter();use_pmis=cfg.get('amg_backend','legacy')=='pmis';self.pmis_active=use_pmis
   if use_pmis and not self.sol.simple_pmis_available():raise RuntimeError('PMIS requires BUILD.sh gpu and original NodalS import')
   Af,Bf,Df,Gf,C=blocks;tt=time.perf_counter();c2=self.g4c2_pending;nohost=c2 and not self.g4c2_audit
-  if self.host_ops:
+  p1=cfg.get('pressure_cache_p1',False);p2=cfg.get('pressure_cache_p2',False)
+  if p1 or p2:
+   if not self.host_ops or self.compact or self.g4b_bc or c2 or not self.optimized:raise ValueError('P1/P2 require optimized full coupled host reduction')
+   if self.pressure_cache is None:self.pressure_cache=PressureCache(self.host_ops)
+  pc=self.pressure_cache
+  if p1:
+   B,Bt=pc.divergence(Bf,uf);A,abc=pc.reduce('A',Af,uf,uf,bc);D,dbc=pc.reduce('D',Df,None,uf,bc);G,_=pc.reduce('G',Gf,uf,None);f=arr(rhs[uf]-abc);g=arr(-dbc)
+   if cfg.get('pressure_cache_audit',False):
+    for key,src,rr,cc,bv,dst,act in [('A',Af,uf,uf,bc,A,abc),('D',Df,None,uf,bc,D,dbc),('G',Gf,uf,None,None,G,None),('B',Bf,None,uf,None,B,None)]:
+     ref,ra=self.host_ops.reduce(src,rr,cc,bv)
+     if not (np.array_equal(ref.indptr,dst.indptr) and np.array_equal(ref.indices,dst.indices) and np.array_equal(ref.data,dst.data) and (act is None or np.array_equal(ra,act))):raise RuntimeError('P1 audit failed '+key)
+   # The cached D graph is independent; no need for repeated B/D graph sharing checks.
+  elif self.host_ops:
    if self.g4b_fused is not None:
     (A,abc),(D,dbc),(G,_)=self.g4b_fused;self.g4b_fused=None
     # B is the immutable CPU-side static divergence operator. No reason to upload it just for BC extraction.
@@ -216,11 +244,22 @@ class Native:
     if np.array_equal(B.indptr,D.indptr) and np.array_equal(B.indices,D.indices):D=values_like(B,D.data)
   else:
    A=Af[uf][:,uf].tocsr();D=Df[:,uf].tocsr();G=Gf[uf].tocsr();B=Bf[:,uf].tocsr();Bt=B.T.tocsr();f=arr((rhs-Af@bc)[uf]);g=arr(-Df@bc)
-  self.stats['host_free_bc']=self.stats.get('host_free_bc',0)+time.perf_counter()-tt;self.host_sample('free_csr');tt=time.perf_counter();diag=None if nohost else arr(A.diagonal());assert nohost or np.all(diag>0),'nonpositive diagonal';nv=len(uf);nf=nv//3;ix=np.arange(nf);nb=np.empty((nf,3,3))
-  if self.compact:nb=None if nohost else self.last_nodal_blocks[uf[:nf]].copy()
+  self.stats['host_free_bc']=self.stats.get('host_free_bc',0)+time.perf_counter()-tt;self.host_sample('free_csr');tt=time.perf_counter();nv=len(uf);nf=nv//3;ix=np.arange(nf)
+  nt=time.perf_counter()
+  if p2:
+   diag,nb=pc.blocks(A,nf)
+   if cfg.get('pressure_cache_audit',False):
+    assert np.array_equal(diag,A.diagonal())
+    for a in range(3):
+     for b in range(3):assert np.array_equal(nb[:,a,b],np.asarray(A[ix+a*nf,ix+b*nf]).ravel())
   else:
-   for a in range(3):
-    for b in range(3):nb[:,a,b]=np.asarray(A[ix+a*nf,ix+b*nf]).ravel()
+   diag=None if nohost else arr(A.diagonal());nb=np.empty((nf,3,3))
+   if self.compact:nb=None if nohost else self.last_nodal_blocks[uf[:nf]].copy()
+   else:
+    for a in range(3):
+     for b in range(3):nb[:,a,b]=np.asarray(A[ix+a*nf,ix+b*nf]).ravel()
+  assert nohost or np.all(diag>0),'nonpositive diagonal'
+  self.stats['nodal_extract']=self.stats.get('nodal_extract',0)+time.perf_counter()-nt
   lin=lambda fn,a:self.host_ops.linalg(fn,a) if self.host_ops else fn(a)
   schur=cfg.get('schur_approximation','diagonal_A');direct=cfg.get('direct_schur',use_pmis);block_backend=cfg.get('nodal_block_backend','host');packed_inv=None
   g4c=cfg.get('g4c_schur',False);g4c_audit=cfg.get('audit_g4c',False) or cfg.get('audit_nodal_blocks',False);need_reference=not g4c or not use_pmis or g4c_audit
@@ -247,7 +286,8 @@ class Native:
   else:raise ValueError('unknown Schur approximation')
   self.stats['host_nodal_blocks']=self.stats.get('host_nodal_blocks',0)+time.perf_counter()-tt;tt=time.perf_counter()
   if direct:
-   if self.host_ops and (need_reference or self.direct_graph is None):b0,xyz=self.host_ops.pack_xyz(B,nf)
+   if p1:b0,xyz=pc.pack(B,nf)
+   elif self.host_ops and (need_reference or self.direct_graph is None):b0,xyz=self.host_ops.pack_xyz(B,nf)
    elif self.host_ops:b0=xyz=None
    else:
     bx=[B[:,i*nf:(i+1)*nf].tocsr() for i in range(3)];b0=bx[0]
@@ -275,6 +315,9 @@ class Native:
   else:S=(C+B@Q@Bt).tocsr()
   if not cfg.get('direct_schur',use_pmis):S=((S+S.T)*.5).tocsr()
   self.stats['host_schur_stage']=self.stats.get('host_schur_stage',0)+time.perf_counter()-tt;tt=time.perf_counter()
+  if pc is not None:
+   self.stats.update(pressure_p1_builds=pc.builds,pressure_p1_hits=pc.hits,pressure_p2_builds=pc.nodal_builds,pressure_p2_hits=pc.nodal_hits)
+   self.pressure_cache_bytes=pc.retained_bytes()
   inv=(packed_inv.ravel() if packed_inv is not None else arr(np.r_[inv.ravel(),qinv.ravel()])) if need_reference else None;
   if self.color_cache is None:self.color_cache=colors_bounded(A,nf) if self.host_lean else colors(A,nf)
   self.stats['host_color_pack']=self.stats.get('host_color_pack',0)+time.perf_counter()-tt

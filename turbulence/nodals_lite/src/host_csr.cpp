@@ -24,3 +24,26 @@ int host_actual_threads(int threads){int n=0;
  }return n;
 }
 }
+
+// P1/P2: fixed topology, numerical values updated on every call.
+#include <algorithm>
+extern "C" {
+void host_csr_values(int nr,const int* rows,const int* rp,const int* ci,const double* val,const int* map,const int* outp,double* outv,const double* bc,double* action,int threads){
+#pragma omp parallel for schedule(static) num_threads(threads)
+ for(int i=0;i<nr;i++){int r=rows?rows[i]:i,q=outp[i];double s=0;for(int k=rp[r];k<rp[r+1];k++){int j=ci[k];double v=val[k];if(bc)s+=v*bc[j];if(!map||map[j]>=0)outv[q++]=v;}if(action)action[i]=s;}
+}
+int host_nodal_slots(int nf,const int* rp,const int* ci,int* out,int threads){
+ int bad=0;
+#pragma omp parallel for schedule(static) num_threads(threads) reduction(+:bad)
+ for(int i=0;i<nf;i++)for(int a=0;a<3;a++){int r=i+a*nf;for(int b=0;b<3;b++){int c=i+b*nf;auto k=std::lower_bound(ci+rp[r],ci+rp[r+1],c);if(k==ci+rp[r+1]||*k!=c){bad++;continue;}out[9*i+3*a+b]=int(k-ci);}}
+ return bad;
+}
+}
+// Verify each cached slot belongs to its current row and column before gathering.
+// No full reduced A graph retained for P2-only mode.
+extern "C" int host_nodal_gather(int nf,const int* rp,const int* ci,const double* val,const int* slots,double* nb,double* diag,int threads){
+ int bad=0;
+#pragma omp parallel for schedule(static) num_threads(threads) reduction(+:bad)
+ for(int i=0;i<nf;i++)for(int a=0;a<3;a++){int r=i+a*nf;for(int b=0;b<3;b++){int q=9*i+3*a+b,k=slots[q];if(k<rp[r]||k>=rp[r+1]||ci[k]!=i+b*nf){bad++;continue;}nb[q]=val[k];if(a==b)diag[r]=val[k];}}
+ return bad;
+}

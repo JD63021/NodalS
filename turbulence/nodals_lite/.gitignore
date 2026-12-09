@@ -15,3 +15,5 @@ __pycache__/
 /cases/sudo90_amg10.case
 /cases/sudo90_*_bench.case
 /vendor/NodalS/
+
+/cases/sudo90_s3_full.case
