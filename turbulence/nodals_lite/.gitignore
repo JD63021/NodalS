@@ -1,0 +1,17 @@
+/build/
+/results/
+/bench_results/
+__pycache__/
+*.py[cod]
+*.so
+*.o
+*.log
+*.vtu
+*.vtk
+*.msh
+*.npz
+!/meshes/rotated.npz
+!/evidence_moments/cpu_source_checkpoint.npz
+/cases/sudo90_amg10.case
+/cases/sudo90_*_bench.case
+/vendor/NodalS/

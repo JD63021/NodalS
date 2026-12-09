@@ -1,0 +1,9 @@
+# BF3 full-local-FP32 single-GPU experiment
+
+Build: `bash BUILD_PRECISION.sh gpu` (or `cpu`). The three arms are stabilized (all FP64), fp32 (previous selective FP32), and full32 (FP32 dynamic wall-volume integration).
+
+`python BENCH_SUDO90_PRECISION.py --prepare` uses the original 455030-cell Sudo checkpoint at iteration 400. Edit `cases/sudo90_precision_bench.case`, then `python BENCH_SUDO90_PRECISION.py --device 0`; `python POST_PRECISION.py` selects latest complete three-arm benchmark. Two RANS cycles, one SIMPLE correction each, same starting fields. The case precision switch for standalone `run_general.py` is `bf3_precision`: `fp64`, `fp32`, `full32`.
+
+Full32 uses float-valued quadrature coordinates/weights, geometry coefficients cast from FP64 geometry, fields, reconstructed bubbles, strong residual, tau_M/tau_C, weighted moments, augmented A/D/G and pressure stabilization C, and final element-basis transformation. No reduced quadrature. Geometry construction from original coordinates, molecular diffusion and B static assembly, Spalding wall traction, interior volume assembly, global CSR accumulation, and solves are unchanged. No separate global FP32 accumulator. This is not a fully FP32 CFD solver. CUDA code is uncompiled in the development environment; CPU build and tests passed. No GPU speed estimate guaranteed.
+
+Evidence: `evidence_full32/build_cpu.log`, `evidence_full32/cpu_run.log`. 225 element states, max element-block error 1.92214e-6. Native assembled relative error max 3.74270e-7. CPU two-cycle run on 960 tetrahedra via `python BENCH_SUDO90_PRECISION.py --backend cpu --case cases/moments_cpu.case`; max final field relative error 1.12339e-5 (pressure). GPU audit checks each matrix vs its own CPU reference and FP64 control. Accuracy on high-aspect-ratio production meshes and long runs remains unverified. Wall kernel timing includes FP64 geometry, scatter and Spalding traction; no separate profile yet.

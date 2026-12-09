@@ -15,6 +15,18 @@ or mixed-element support.
 | Nikuradse mixing-length | `turbulence/tet_p1bf3_rans/`, `gpu/serial_cuda/h9_rans_mixlen.cuh` | See module READMEs |
 | CUDA k-omega SST (V2) | `turbulence/sst_gpu_v2/` | `make -C turbulence/sst_gpu_v2 -j4 NVCC=/usr/local/cuda-12.2/bin/nvcc CUDA_ARCH=sm_86` |
 
+## NodalS-lite (single-GPU SST RANS)
+
+[NodalS-lite](turbulence/nodals_lite/README.md) is a separately maintained
+continuous-pressure tetrahedral RANS module with BF3 wall-flux correction,
+low-rank mixed-precision momentum assembly, optimized FP64 k/tau assembly and
+viscosity projection, and PMIS-AMG reuse. It does not replace the existing solvers.
+On the 455,030-tet Sudo bend (one RTX 3060), the validated 400-iteration
+fresh-start run averaged 0.698 s per production iteration over the last 50
+iterations, with essentially unchanged pressure drop, divergence and
+secondary-flow agreement versus the original DD6 solution. See the module
+README for settings, benchmark caveats and reproduction dependencies.
+
 ## GPU SST example (spiral, 207k tetrahedra)
 
 Clone the repository, build the SST module as above, then run from the repo root:
