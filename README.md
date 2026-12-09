@@ -27,6 +27,17 @@ iterations, with essentially unchanged pressure drop, divergence and
 secondary-flow agreement versus the original DD6 solution. See the module
 README for settings, benchmark caveats and reproduction dependencies.
 
+## NodalS-lite multi-GPU (DD6 baseline)
+
+[DD6 multi-GPU](turbulence/nodals_lite_multigpu/README.md) preserves the existing
+working two-GPU coupled MCGS / additive Schwarz pressure-PCG implementation
+alongside NodalS-lite. It includes owner-row host assembly, interface halo
+exchange, distributed scalar transport, potential initialization, restart,
+VTU and live diagnostics. This is the **integration baseline**, not yet the
+multi-GPU port of the low-rank BF3, full32, S1, S2 and AMG10 optimizations.
+See the module README for build instructions, local mesh inputs and the
+remaining development steps. Existing single-GPU solvers remain unchanged.
+
 ## GPU SST example (spiral, 207k tetrahedra)
 
 Clone the repository, build the SST module as above, then run from the repo root:

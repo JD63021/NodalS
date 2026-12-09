@@ -1,0 +1,7 @@
+{
+  "historical_powerlaw_flux_m3_s": 0.07343137291784023,
+  "historical_area_m2": 0.008440387691705773,
+  "historical_bulk_m_s": 8.700000000000001,
+  "source_mesh": "SUDO90_MIRROR_Y50.msh",
+  "source_csv": "SUDO90_MIRROR_Y50_POWERLAW_INLET.csv"
+}

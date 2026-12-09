@@ -1,0 +1,285 @@
+{
+  "selected": {
+    "method": "y_cells",
+    "cells": [
+      41134,
+      41134
+    ],
+    "wall_cells": [
+      24221,
+      24237
+    ],
+    "nodes": [
+      13672,
+      13660
+    ],
+    "cut_faces": 1403,
+    "shared_nodes": 1126,
+    "node_overlap_cells": [
+      4083,
+      4070
+    ],
+    "owned_nodes": [
+      13672,
+      12534
+    ],
+    "ghost_nodes": [
+      0,
+      1126
+    ],
+    "components": [
+      1,
+      1
+    ],
+    "work": [
+      2269466.0,
+      2270938.0
+    ],
+    "work_imbalance": 1.0003242002253543,
+    "cell_imbalance": 1.0,
+    "seven_field_bytes_one_exchange": 63056
+  },
+  "candidates": [
+    {
+      "method": "x_cells",
+      "cells": [
+        41134,
+        41134
+      ],
+      "wall_cells": [
+        23781,
+        24677
+      ],
+      "nodes": [
+        13426,
+        13635
+      ],
+      "cut_faces": 993,
+      "shared_nodes": 855,
+      "node_overlap_cells": [
+        2878,
+        2825
+      ],
+      "owned_nodes": [
+        13426,
+        12780
+      ],
+      "ghost_nodes": [
+        0,
+        855
+      ],
+      "components": [
+        3,
+        3
+      ],
+      "work": [
+        2228986.0,
+        2311418.0
+      ],
+      "work_imbalance": 1.018155212619846,
+      "cell_imbalance": 1.0,
+      "seven_field_bytes_one_exchange": 47880
+    },
+    {
+      "method": "x_work",
+      "cells": [
+        42024,
+        40244
+      ],
+      "wall_cells": [
+        24220,
+        24238
+      ],
+      "nodes": [
+        13672,
+        13342
+      ],
+      "cut_faces": 943,
+      "shared_nodes": 808,
+      "node_overlap_cells": [
+        2745,
+        2765
+      ],
+      "owned_nodes": [
+        13672,
+        12534
+      ],
+      "ghost_nodes": [
+        0,
+        808
+      ],
+      "components": [
+        3,
+        3
+      ],
+      "work": [
+        2270264.0,
+        2270140.0
+      ],
+      "work_imbalance": 1.0000273103450705,
+      "cell_imbalance": 1.0216366023241115,
+      "seven_field_bytes_one_exchange": 45248
+    },
+    {
+      "method": "y_cells",
+      "cells": [
+        41134,
+        41134
+      ],
+      "wall_cells": [
+        24221,
+        24237
+      ],
+      "nodes": [
+        13672,
+        13660
+      ],
+      "cut_faces": 1403,
+      "shared_nodes": 1126,
+      "node_overlap_cells": [
+        4083,
+        4070
+      ],
+      "owned_nodes": [
+        13672,
+        12534
+      ],
+      "ghost_nodes": [
+        0,
+        1126
+      ],
+      "components": [
+        1,
+        1
+      ],
+      "work": [
+        2269466.0,
+        2270938.0
+      ],
+      "work_imbalance": 1.0003242002253543,
+      "cell_imbalance": 1.0,
+      "seven_field_bytes_one_exchange": 63056
+    },
+    {
+      "method": "y_work",
+      "cells": [
+        41152,
+        41116
+      ],
+      "wall_cells": [
+        24229,
+        24229
+      ],
+      "nodes": [
+        13676,
+        13657
+      ],
+      "cut_faces": 1409,
+      "shared_nodes": 1127,
+      "node_overlap_cells": [
+        4077,
+        4085
+      ],
+      "owned_nodes": [
+        13676,
+        12530
+      ],
+      "ghost_nodes": [
+        0,
+        1127
+      ],
+      "components": [
+        1,
+        1
+      ],
+      "work": [
+        2270220.0,
+        2270184.0
+      ],
+      "work_imbalance": 1.0000079288098591,
+      "cell_imbalance": 1.0004375942043078,
+      "seven_field_bytes_one_exchange": 63112
+    },
+    {
+      "method": "z_cells",
+      "cells": [
+        41134,
+        41134
+      ],
+      "wall_cells": [
+        23202,
+        25256
+      ],
+      "nodes": [
+        13322,
+        13858
+      ],
+      "cut_faces": 1113,
+      "shared_nodes": 974,
+      "node_overlap_cells": [
+        3249,
+        3045
+      ],
+      "owned_nodes": [
+        13322,
+        12884
+      ],
+      "ghost_nodes": [
+        0,
+        974
+      ],
+      "components": [
+        1,
+        1
+      ],
+      "work": [
+        2175718.0,
+        2364686.0
+      ],
+      "work_imbalance": 1.0416192039298706,
+      "cell_imbalance": 1.0,
+      "seven_field_bytes_one_exchange": 54544
+    },
+    {
+      "method": "z_work",
+      "cells": [
+        43029,
+        39239
+      ],
+      "wall_cells": [
+        24209,
+        24249
+      ],
+      "nodes": [
+        13955,
+        13343
+      ],
+      "cut_faces": 1220,
+      "shared_nodes": 1092,
+      "node_overlap_cells": [
+        3717,
+        3169
+      ],
+      "owned_nodes": [
+        13955,
+        12251
+      ],
+      "ghost_nodes": [
+        0,
+        1092
+      ],
+      "components": [
+        1,
+        1
+      ],
+      "work": [
+        2270257.0,
+        2270147.0
+      ],
+      "work_imbalance": 1.0000242269190143,
+      "cell_imbalance": 1.0460689453979677,
+      "seven_field_bytes_one_exchange": 61152
+    }
+  ],
+  "wall_weight_assumption": 93.0
+}

@@ -1,0 +1,17 @@
+/build/
+/results/
+/local_cases/
+/bench_results/
+/*_results/
+__pycache__/
+*.pyc
+*.so
+*.o
+*.a
+*.log
+*.vtu
+*.vtk
+*.msh
+*.npz
+!meshes/rotated.npz
+!meshes/straight.npz

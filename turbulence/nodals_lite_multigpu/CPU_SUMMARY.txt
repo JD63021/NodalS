@@ -1,0 +1,34 @@
+
+coupled_cpu: cpu coupled Re=50000 tets=960 outer=51 field_change_pass=True seconds=12.14
+graddiv/supg/pspg: 1 1 1 BF3: True SIMPLE normalization: local
+Moody=0.02089144; wall=0.01860136 (-10.962%); developed pressure=0.01885340 (-9.755%); whole dP=0.42201786 (-19.198%); LU dP error=-0.00489%
+global momentum=1.131e-03 continuity=1.090e-02 force-scaled combined=5.814e-06; field changes=[9.819544463708865e-05, 0.000867230871536484, 0.0002940747696415933]
+SIMPLE total=15300 misses=51; PCG total=78236 misses=1; scalar misses=0; AMG=[275, 47, 8]
+y+=147.857; max section flux error=4.1920%; outlet flux error=-2.712e-08%; wall mean normal=8.674e-18; sampled wall peak=1.097e-02; div RMS=3.303741e-02
+it   wall Moody%   whole dP Moody%   developed Moody%    frozen mom   frozen cont   inner its   inner miss
+  1     -11.7855          -71.6258           -70.2911    1.464e-01     1.541e-03         300       True
+ 10     -11.5820          -20.2531           -12.7614    3.155e-01     4.579e-04         300       True
+ 20     -10.0228          -18.8464            -9.8363    3.367e-01     4.263e-04         300       True
+ 30     -10.5850          -19.1567            -9.7562    1.911e-01     3.716e-04         300       True
+ 40     -10.9352          -19.2334            -9.7957    1.409e-01     3.913e-04         300       True
+ 50     -10.9644          -19.2003            -9.7584    7.171e-02     2.408e-04         300       True
+ 51     -10.9618          -19.1980            -9.7554    5.854e-02     2.027e-04         300       True
+quarter-wise pressure Moody errors (linear interpolation of section means): [-39.0279 -13.2436  -8.5031 -16.0172]
+negative scalar candidates: 0 tau limited: 135
+
+segregated_cpu: cpu segregated Re=50000 tets=960 outer=51 field_change_pass=True seconds=12.83
+graddiv/supg/pspg: 1 1 1 BF3: True SIMPLE normalization: local
+Moody=0.02089144; wall=0.01860137 (-10.962%); developed pressure=0.01885336 (-9.756%); whole dP=0.42201670 (-19.198%); LU dP error=-0.00516%
+global momentum=1.132e-03 continuity=1.095e-02 force-scaled combined=5.825e-06; field changes=[9.855809614077915e-05, 0.0008649555695141584, 0.00029584138139251336]
+SIMPLE total=15300 misses=51; PCG total=76179 misses=2; scalar misses=0; AMG=[275, 47, 8]
+y+=147.857; max section flux error=4.1920%; outlet flux error=+5.958e-08%; wall mean normal=6.939e-18; sampled wall peak=1.097e-02; div RMS=3.303831e-02
+it   wall Moody%   whole dP Moody%   developed Moody%    frozen mom   frozen cont   inner its   inner miss
+  1     -11.7829          -71.6124           -70.2904    1.618e-01     1.832e-03         300       True
+ 10     -11.5928          -20.3000           -12.8479    2.625e-01     3.572e-04         300       True
+ 20     -10.0231          -18.8693            -9.8558    2.979e-01     3.706e-04         300       True
+ 30     -10.5862          -19.1622            -9.7576    1.771e-01     4.065e-04         300       True
+ 40     -10.9354          -19.2344            -9.7961    1.525e-01     3.993e-04         300       True
+ 50     -10.9644          -19.2006            -9.7587    1.108e-01     1.603e-04         300       True
+ 51     -10.9618          -19.1982            -9.7556    9.721e-02     2.046e-04         300       True
+quarter-wise pressure Moody errors (linear interpolation of section means): [-39.0277 -13.2433  -8.5034 -16.0182]
+negative scalar candidates: 0 tau limited: 138
