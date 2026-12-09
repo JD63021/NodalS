@@ -19,13 +19,16 @@ or mixed-element support.
 
 [NodalS-lite](turbulence/nodals_lite/README.md) is a separately maintained
 continuous-pressure tetrahedral RANS module with BF3 wall-flux correction,
-low-rank mixed-precision momentum assembly, optimized FP64 k/tau assembly and
-viscosity projection, and PMIS-AMG reuse. It does not replace the existing solvers.
-On the 455,030-tet Sudo bend (one RTX 3060), the validated 400-iteration
-fresh-start run averaged 0.698 s per production iteration over the last 50
-iterations, with essentially unchanged pressure drop, divergence and
-secondary-flow agreement versus the original DD6 solution. See the module
-README for settings, benchmark caveats and reproduction dependencies.
+low-rank mixed-precision momentum assembly, split FP64 wall-state/traction,
+optimized FP64 k/tau assembly and viscosity projection, pressure caches and
+PMIS-AMG reuse. It does not replace the existing solvers.
+The v2 validated fresh-start 400-iteration Sudo bend run (455,030 tets, one
+RTX 3060) averaged **0.475 s per production iteration** over iterations 351–400,
+including AMG10 rebuilding (v1: 0.698 s, 32.04% lower cost). Reported pressure
+drop, divergence and secondary-flow agreement are essentially unchanged.
+Tracked peak GPU allocation was 530 MB (~1.165 GB/million tets for this mesh),
+not total VRAM. See the module README for numerical settings, benchmark
+limitations and reproduction dependencies.
 
 ## GPU SST example (spiral, 207k tetrahedra)
 

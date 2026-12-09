@@ -51,7 +51,22 @@ AD void store(Request r,const Work& w,int t,double v){
  if(t<288){int k=t-240,i=k/4,j=k%4;scatter_local(r,w,r.G,i%4,j,w.id[i],w.pn[j],0,v);return;}
  int k=t-288,i=k/4,j=k%4;scatter_local(r,w,r.C,i,j,w.pn[i],w.pn[j],0,v);
 }
+#ifndef NODALS_WALL_SPLIT
 AD void wall(Request r,const Work& w,int e,int f){auto F=w.f[f];auto s=wallstate(w.g,w.f,w.nf,f,w.u,w.k,r.p);if(r.states)r.states[r.wall_offsets?r.wall_offsets[e]+f:4*e+w.opp[f]]=s;if(!std::isfinite(s.beta)||!std::isfinite(s.omega)){fail(r.err);return;}for(int i=0;i<9;i++){int a=i/3,j=F.local[i%3],row=w.id[4*a+j];double rhs=-F.area*s.beta*s.ut[a]/3;for(int l=0;l<9;l++){int b=l/3,k=F.local[l%3];double v=wall_matrix(F,s,i,l);store_A(r,w,4*a+j,4*b+k,v);rhs+=v*w.u[4*b+k];}add(r.rhs+row,rhs);}}
+#else
+AD int wall_state_index(Request r,const Work&w,int e,int f){return r.wall_offsets?r.wall_offsets[e]+f:4*e+w.opp[f];}
+AD WallState wall_evaluate(Request r,const Work&w,int e,int f){auto s=wallstate(w.g,w.f,w.nf,f,w.u,w.k,r.p);if(r.states)r.states[wall_state_index(r,w,e,f)]=s;if(!std::isfinite(s.beta)||!std::isfinite(s.omega))fail(r.err);return s;}
+AD void wall_apply(Request r,const Work&w,int f,WallState s){auto F=w.f[f];if(!std::isfinite(s.beta)||!std::isfinite(s.omega)){fail(r.err);return;}for(int i=0;i<9;i++){int a=i/3,j=F.local[i%3],row=w.id[4*a+j];double rhs=-F.area*s.beta*s.ut[a]/3;for(int l=0;l<9;l++){int b=l/3,k=F.local[l%3];double v=wall_matrix(F,s,i,l);store_A(r,w,4*a+j,4*b+k,v);rhs+=v*w.u[4*b+k];}add(r.rhs+row,rhs);}}
+AD void wall(Request r,const Work&w,int e,int f){wall_apply(r,w,f,wall_evaluate(r,w,e,f));}
+AD bool wall_split_active(Request r){return r.variant==1&&r.fast_interior>=2&&r.p.bf&&r.cross_mode==0&&r.states;}
+AD void wall_state_cell(Request r,int e){Work w;if(!load(r,e,w)){fail(r.err);return;}for(int f=0;f<w.nf;f++)wall_evaluate(r,w,e,f);}
+AD void wall_apply_cell(Request r,int e){Work w;if(!load(r,e,w)){fail(r.err);return;}for(int t=0;t<16;t++)make_slot(r,w,t);for(int f=0;f<w.nf;f++)wall_apply(r,w,f,r.states[wall_state_index(r,w,e,f)]);}
+#ifdef __CUDACC__
+__global__ void wall_state_kernel(Request r,const int*ids,int n){int i=blockIdx.x*blockDim.x+threadIdx.x;if(i<n)wall_state_cell(r,ids[i]);}
+__global__ void wall_traction_kernel(Request r,const int*ids,int n){int i=blockIdx.x*blockDim.x+threadIdx.x;if(i<n)wall_apply_cell(r,ids[i]);}
+#endif
+#endif
+
 AD int qcount(Request r,const Work&w){if(r.variant==0||r.variant==3)return 27;if(r.variant==2)return r.p.bf&&w.nf?36:1;return r.p.bf&&w.nf?27:(r.variant==4?31:4);}
 AD bool prep(Request r,const Work&w,int q,Quad&z){if(r.variant!=2){bool bulk=!(r.p.bf&&w.nf);if(r.variant==4&&bulk)return prepare(w.g,w.f,w.nf,w.u,w.nut,r.p,q<4?q:q-4,z,q<4);return prepare(w.g,w.f,w.nf,w.u,w.nut,r.p,q,z,r.variant==1&&bulk);}z={};if(r.p.bf&&w.nf)rule_static_wall(q,z.N,z.w);else{for(int j=0;j<4;j++)z.N[j]=.25;z.w=1.;}z.w*=w.g.vol;basis(w.g,w.f,r.p.bf?w.nf:0,z.N,z.b);return true;}
 AD double term(Request r,const Work&w,const Quad&z,int k,int q){if(r.variant!=2){Params p=r.p;bool split_rule=r.variant==4&&!(r.p.bf&&w.nf);if(split_rule&&q<4)p.gd=p.supg=p.pspg=0.;return entry(w.g,z,p,k,r.variant!=0,split_rule&&q>=4);}if(k<144){const auto&a=z.b[k/12];const auto&b=z.b[k%12];double v=-2./3*a.div*b.div;for(int d=0;d<3;d++)for(int e=0;e<3;e++)v+=a.g[d][e]*(b.g[d][e]+b.g[e][d]);return z.w*r.p.nu*v;}if(k<192)return -z.w*z.N[(k-144)/12]*z.b[(k-144)%12].div;return 0.;}
@@ -110,7 +125,15 @@ inline void assemble_cpu(Request r){for(int e=0;e<r.ne;e++){Work w;if(!load(r,e,
 #ifdef NODALS_BF3_LR
 if(lr_active(r,w)){if(!lr_cpu(r,w,sum)){fail(r.err);return;}}else
 #endif
-if(use_bulk(r,w)&&r.fast_interior>=2){MomentQuad z[4];MomentData m;for(int q=0;q<4;q++)if(!moment_q(r,w,q,z[q])){fail(r.err);return;}for(int t=0;t<16;t++)moment_pair(w,z,m,t);for(int t=0;t<entries;t++)sum[t]=moment_entry(r,w,m,t);}else if(use_bulk(r,w)){for(int q=0;q<4;q++){BulkQuad z;if(!bulk_prep(r,w,q,z)){fail(r.err);return;}for(int t=0;t<entries;t++)sum[t]+=bulk_term(r,w,z,t);}}else for(int q=0;q<qcount(r,w);q++){Quad z;if(!prep(r,w,q,z)){fail(r.err);return;}for(int t=0;t<entries;t++)sum[t]+=term(r,w,z,t,q);}for(int t=0;t<entries;t++)if(sum[t]!=0)store(r,w,t,sum[t]);if(r.variant!=2)for(int f=0;f<w.nf;f++)wall(r,w,e,f);}}
+if(use_bulk(r,w)&&r.fast_interior>=2){MomentQuad z[4];MomentData m;for(int q=0;q<4;q++)if(!moment_q(r,w,q,z[q])){fail(r.err);return;}for(int t=0;t<16;t++)moment_pair(w,z,m,t);for(int t=0;t<entries;t++)sum[t]=moment_entry(r,w,m,t);}else if(use_bulk(r,w)){for(int q=0;q<4;q++){BulkQuad z;if(!bulk_prep(r,w,q,z)){fail(r.err);return;}for(int t=0;t<entries;t++)sum[t]+=bulk_term(r,w,z,t);}}else for(int q=0;q<qcount(r,w);q++){Quad z;if(!prep(r,w,q,z)){fail(r.err);return;}for(int t=0;t<entries;t++)sum[t]+=term(r,w,z,t,q);}for(int t=0;t<entries;t++)if(sum[t]!=0)store(r,w,t,sum[t]);if(r.variant!=2
+#ifdef NODALS_WALL_SPLIT
+&&!wall_split_active(r)
+#endif
+)for(int f=0;f<w.nf;f++)wall(r,w,e,f);}
+#ifdef NODALS_WALL_SPLIT
+if(wall_split_active(r)){for(int e=0;e<r.ne;e++)if(r.cells[e].mask)wall_state_cell(r,e);for(int e=0;e<r.ne;e++)if(r.cells[e].mask)wall_apply_cell(r,e);}
+#endif
+}
 #ifdef __CUDACC__
 // H470-style one block per cell; shared quadrature state, no persistent scatter map.
 __global__ void volume_kernel(Request r,const int* ids){int e=ids?ids[blockIdx.x]:blockIdx.x,t=threadIdx.x;if(e>=r.ne)return;__shared__ Work w;__shared__ Quad z;__shared__ int bad;double sum[3]={};if(t==0)bad=!load(r,e,w);__syncthreads();if(bad){if(!t)fail(r.err);return;}if(r.fast_interior){if(t<16)make_slot(r,w,t);__syncthreads();}if(use_bulk(r,w)){
