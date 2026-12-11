@@ -11,6 +11,9 @@ void g4c_horizontal_schur(int nnz,const int* er,const int* col,const int* br,con
 #ifdef __CUDACC__
  for(int k=blockIdx.x*blockDim.x+threadIdx.x;k<nnz;k+=blockDim.x*gridDim.x){
 #else
+#if defined(NODALS_CPU_OMP_LINEAR) && defined(_OPENMP) && !defined(__CUDACC__)
+ #pragma omp parallel for schedule(static) if(nnz>=2048)
+#endif
  for(int k=0;k<nnz;++k){
 #endif
  int i=er[k],j=col[k];if(i>j){int t=i;i=j;j=t;}int a=br[i],d=br[j],ni=(br[i+1]-a)/3,nj=(br[j+1]-d)/3,ae=a+ni,de=d+nj;double v=s[k];

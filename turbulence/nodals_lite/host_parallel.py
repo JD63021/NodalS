@@ -1,5 +1,6 @@
 """M6G3 CPU-only CSR operations. All numerical storage stays FP64."""
 import ctypes as ct
+import os
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -14,7 +15,7 @@ class HostOps:
  def __init__(self,threads):
   self.threads=int(threads)
   if not 1<=self.threads<=256:raise ValueError('host_threads must be 1..256')
-  self.lib=ct.CDLL(str(Path(__file__).resolve().parent/'build/libhostcsr.so'))
+  self.lib=ct.CDLL(str(Path(os.environ.get('NODALS_CPU_OMP_LIBDIR',str(Path(__file__).resolve().parent/'build')))/'libhostcsr.so'))
   self.lib.host_csr_count.argtypes=[I,P,P,P,P,P,I];self.lib.host_csr_count.restype=None
   self.lib.host_csr_fill.argtypes=[I]+[P]*10+[I];self.lib.host_csr_fill.restype=None
   self.lib.host_pack_xyz.argtypes=[I,I]+[P]*6+[I];self.lib.host_pack_xyz.restype=I

@@ -1,5 +1,6 @@
 """Exact nearest wall triangle distances, optionally packed and OpenMP parallel."""
 import ctypes as ct
+import os
 from pathlib import Path
 import time
 import numpy as np
@@ -17,7 +18,7 @@ def evaluate(X,E,wf,mask,light=True,threads=16,packed=True,reference=False,formu
     if packed and light:
         off=np.empty(ne+1,dtype=np.int32);off[0]=0;np.cumsum(np.where(mask!=0,27,4),dtype=np.int32,out=off[1:]);d=np.empty(int(off[-1]),dtype=np.float64)
     else:d=np.zeros((ne,27),dtype=np.float64)
-    dl=ct.CDLL(str(ROOT/'build/libdistance.so'));ptr=lambda x:None if x is None else x.ctypes.data_as(P)
+    dl=ct.CDLL(str(Path(os.environ.get('NODALS_CPU_OMP_LIBDIR',str(ROOT/'build')))/'libdistance.so'));ptr=lambda x:None if x is None else x.ctypes.data_as(P)
     timing=np.zeros(2);actual=ct.c_int(1);t=time.perf_counter()
     if reference:
         fn=dl.wall_distances_light_mode;fn.argtypes=[P,ct.c_int,P,ct.c_int,P,P,P,ct.c_int,ct.c_int];fn.restype=ct.c_int

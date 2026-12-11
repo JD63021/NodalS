@@ -17,7 +17,12 @@ inline void ck(cudaError_t e){if(e!=cudaSuccess)throw std::runtime_error(cudaGet
 inline void sync(){ck(cudaDeviceSynchronize());}
 #else
 #define K inline
+#if defined(NODALS_CPU_OMP_LINEAR) && defined(_OPENMP) && !defined(__CUDACC__)
+// Small coarse-grid loops stay serial to avoid repeated OpenMP team overhead.
+#define LOOP(n) _Pragma("omp parallel for schedule(static) if((n)>=2048)") for(int i=0;i<(n);i++)
+#else
 #define LOOP(n) for(int i=0;i<(n);i++)
+#endif
 #define RUN(k,n,...) k(n,__VA_ARGS__)
 inline void sync(){}
 #endif
@@ -71,7 +76,14 @@ template<class T> K void zero(int n,T*x){LOOP(n)x[i]=0;}
 template<class T> K void axpy(int n,T*x,const T*y,T a){LOOP(n)x[i]+=a*y[i];}
 K void convert_down(int n,float*x,const double*y,double s){LOOP(n)x[i]=float(y[i]*s);}
 K void convert_up(int n,double*x,const float*y,double s){LOOP(n)x[i]=double(y[i])*s;}
-K void gs(int n,View<double>A,const int*ids,int np,const double*inv,const double*diag,const double*b,double*x,double damp,int comp){LOOP(n){int j=ids[i];if(comp<0){double r[3]={},dx[3]={};for(int a=0;a<3;a++){int row=a*np+j;r[a]=b[row];for(int k=A.r[row];k<A.r[row+1];k++)r[a]-=A.v[k]*x[A.c[k]];}for(int a=0;a<3;a++)for(int c=0;c<3;c++)dx[a]+=inv[9*j+3*a+c]*r[c];for(int a=0;a<3;a++)x[a*np+j]+=damp*dx[a];}else{int row=comp*np+j;double r=b[row];for(int k=A.r[row];k<A.r[row+1];k++)r-=A.v[k]*x[A.c[k]];x[row]+=damp*r/diag[row];}}}
+K void gs(int n,View<double>A,const int*ids,int np,const double*inv,const double*diag,const double*b,double*x,double damp,int comp){
+#if defined(NODALS_CPU_OMP_LINEAR) && defined(_OPENMP) && !defined(__CUDACC__)
+ #pragma omp parallel for schedule(static) if(n>=256)
+ for(int i=0;i<n;i++){
+#else
+ LOOP(n){
+#endif
+int j=ids[i];if(comp<0){double r[3]={},dx[3]={};for(int a=0;a<3;a++){int row=a*np+j;r[a]=b[row];for(int k=A.r[row];k<A.r[row+1];k++)r[a]-=A.v[k]*x[A.c[k]];}for(int a=0;a<3;a++)for(int c=0;c<3;c++)dx[a]+=inv[9*j+3*a+c]*r[c];for(int a=0;a<3;a++)x[a*np+j]+=damp*dx[a];}else{int row=comp*np+j;double r=b[row];for(int k=A.r[row];k<A.r[row+1];k++)r-=A.v[k]*x[A.c[k]];x[row]+=damp*r/diag[row];}}}
 K void corr(int n,double*u,const double*t,const double*q,double a){LOOP(n){for(int j=0;j<3;j++){double v=0;for(int k=0;k<3;k++)v+=q[9*i+3*j+k]*t[k*n+i];u[j*n+i]-=a*v;}}}
 K void update_p(int n,double*p,double*z,const double*r,double beta){LOOP(n){p[i]=z[i]+beta*p[i];}}
 K void smooth(int n,float*x,const float*r,const float*d){LOOP(n)x[i]+=d[i]*r[i];}
@@ -79,7 +91,16 @@ K void coarse(int n,const float*L,const float*b,float*x){LOOP(n){float s=0;for(i
 #ifdef __CUDACC__
 K void dot_k(int n,const double*a,const double*b,double*out){__shared__ double sh[128];double s=0;LOOP(n)s+=a[i]*b[i];sh[threadIdx.x]=s;__syncthreads();for(int t=64;t;t/=2){if(threadIdx.x<t)sh[threadIdx.x]+=sh[threadIdx.x+t];__syncthreads();}if(!threadIdx.x)atomicAdd(out,sh[0]);}
 #else
-K void dot_k(int n,const double*a,const double*b,double*out){LOOP(n)*out+=a[i]*b[i];}
+K void dot_k(int n,const double*a,const double*b,double*out){
+#if defined(NODALS_CPU_OMP_LINEAR) && defined(_OPENMP) && !defined(__CUDACC__)
+ double total=0.;
+ #pragma omp parallel for schedule(static) reduction(+:total) if(n>=2048)
+ for(int i=0;i<n;i++)total+=a[i]*b[i];
+ *out+=total;
+#else
+ LOOP(n)*out+=a[i]*b[i];
+#endif
+}
 #endif
 inline double inner(int n,const double*a,const double*b,Buf<double>&sum){RUN(zero<double>,1,sum.p);RUN(dot_k,n,a,b,sum.p);double d;sum.get(&d);return d;}
 inline double norm(int n,const double*a,Buf<double>&s){return std::sqrt(inner(n,a,a,s));}
@@ -101,6 +122,16 @@ if(levels==0){auto ts=Clock::now();if(!pmis_session||(pmis_interval>0&&pmis_sess
 else {pmis_session.reset();amg=std::make_unique<AMG>(ld,levels);}
 #else
 if(levels==0)throw std::runtime_error("PMIS requires GPU build with imported NodalS source");amg=std::make_unique<AMG>(ld,levels);
+#endif
+#if defined(NODALS_CPU_OMP_LINEAR) && defined(_OPENMP) && !defined(__CUDACC__)
+// Every stored CSR edge (even a zero) is read by GS. A colour must be independent.
+if(nv!=3*n || n<=0 || colors<=0 || off[0]!=0 || off[colors]!=n)throw std::runtime_error("OMP invalid momentum colour dimensions");
+std::vector<int> colour(n,-1);
+for(int c=0;c<colors;c++){if(off[c]>off[c+1]||off[c]<0||off[c+1]>n)throw std::runtime_error("OMP invalid colour offsets");for(int j=off[c];j<off[c+1];j++){int v=ids[j];if(v<0||v>=n||colour[v]!=-1)throw std::runtime_error("OMP invalid colour permutation");colour[v]=c;}}
+int conflict=0;
+#pragma omp parallel for schedule(static) reduction(|:conflict) if(nv>=2048)
+for(int i=0;i<nv;i++)for(int j=A.r.p[i];j<A.r.p[i+1];j++){int a=i%n,b=A.c.p[j]%n;if(a!=b&&colour[a]==colour[b])conflict=1;}
+if(conflict)throw std::runtime_error("OMP momentum colour contains a structural dependency");
 #endif
 Buf<double>b(nv),rr(nv),t(nv),r(np),dp(np),z(np),q(np),ap(np),sum(1);Buf<int>id(n,ids);
 sync();setup_seconds=elapsed(start);
