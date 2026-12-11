@@ -10,7 +10,7 @@ from g4b_ops import ReductionPlans,HostReduction
 from host_memory import sample,values_like,graph_only,slots,colors_bounded,wall_keys
 from cached_amg import CachedAMG,pattern,structure,align
 from run_pipe import ROOT,Desc,Level,Params,Result,ptr,arr,desc,colors,P,AMG
-class ElementParams(ct.Structure): _fields_=[('nu',ct.c_double),('gd',ct.c_double),('supg',ct.c_double),('pspg',ct.c_double),('bf',ct.c_int)]
+class ElementParams(ct.Structure): _fields_=[('nu',ct.c_double),('gd',ct.c_double),('supg',ct.c_double),('pspg',ct.c_double),('bf',ct.c_int),('formulation',ct.c_int)]
 class DeviceFlow(ct.Structure):
  _fields_=[(k,P) for k in ("a","d","g","c","diag","iv","f","h")]+[(k,ct.c_int) for k in ("device","nv","np","az","dz","gz","cz")]
 class Native:
@@ -29,6 +29,7 @@ class Native:
   self.persistent=bool(persistent);self.compact=bool(compact);self.fast_interior=int(fast_interior);self.advanced=bool(persistent or compact or fast_interior or compact_walls);self.last_nodal_blocks=None;self.wall_keys=wall_keys(mask) if self.host_lean else np.flatnonzero((mask[:,None] & (1<<np.arange(4)))!=0);self.retained_flow=0;self.cycle_peak=0;self.pmis_active=False;self.pmis_retained=0;self.pmis_levels=[];self.pmis_complexity=[0.,0.];self.direct_graph=None;self.optimized=optimized;self.quad_mode=2 if optimized=="full" else (3 if optimized=="stabilization_high" else int(bool(optimized)));self.amg_refresh=amg_refresh;self.static_flow=None;self.static_scalar=None;self.schur_graphs=None;self.dist=arr(dist);self.dist_offsets=None if dist_offsets is None else arr(dist_offsets,np.int32);self.stats={};self.peak=0;self.phase_peak={};self.color_cache=None
   if os.environ.get("NODALS_BF3_MOMENTS","stabilized") not in ("lowrank","analytic","stabilized","fp32","full32","full32_direct","full32_wall_split"):raise ValueError("unknown BF3 moments variant")
   self.n=len(X);self.ne=len(E);self.x=arr(X);self.cells=arr(np.c_[E,mask],np.int32);self.p=p;self.lib=ct.CDLL(str(ROOT/'build'/('librans_'+os.environ.get('NODALS_BF3_MOMENTS','stabilized')+('_cpu' if backend=='cpu' else '')+'.so')));self.sol=ct.CDLL(str(ROOT/'build'/('libsimple_cpu.so' if backend=='cpu' else 'libsimple.so')));assert self.sol.simple_is_cuda()==(backend=='gpu') and self.lib.rans_is_cuda()==(backend=='gpu')
+  if not hasattr(self.lib,"rans_formulation_abi") or self.lib.rans_formulation_abi()!=1:raise RuntimeError("Rebuild native RANS libraries for formulation controls")
   self.lib.rans_flow.argtypes=[ct.c_int,ct.c_int,P,P,P,P,P,ElementParams,ct.POINTER(Desc),ct.POINTER(P),P,P,P,ct.c_int]
   self.lib.rans_scalar.argtypes=[ct.c_int,ct.c_int,P,P,P,P,P,P,ElementParams,Desc,ct.c_int,P,P,P,P,P,ct.c_int]
   self.lib.rans_flow_variant.argtypes=self.lib.rans_flow.argtypes[:-2]+[ct.c_int]+self.lib.rans_flow.argtypes[-2:]

@@ -27,7 +27,7 @@ AD void add(double* p,double v){
 AD int lookup(CSR m,int i,int j){int l=m.row[i],r=m.row[i+1];while(l<r){int t=(l+r)/2;if(m.col[t]<j)l=t+1;else r=t;}return l<m.row[i+1]&&m.col[l]==j?l:-1;}
 AD void scatter(CSR m,int i,int j,double v,int* err){int s=lookup(m,i,j);if(s<0||!std::isfinite(v)){fail(err);return;}add(m.val+s,v);}
 struct Work {Geo g; Face f[4];int nf,opp[4],id[12],pn[4];double u[12],nut[4],k[4];int slot[16];};
-AD bool load(Request r,int e,Work& w){w={};V x[4];auto c=r.cells[e];for(int i=0;i<4;i++){int j=c.node[i];if(j<0||j>=r.np)return false;w.pn[i]=j;x[i]=r.points[j];w.nut[i]=r.nut[j];w.k[i]=r.k[j];for(int a=0;a<3;a++){w.id[4*a+i]=a*r.np+j;w.u[4*a+i]=r.u[w.id[4*a+i]];}}if(!geometry(x,w.g))return false;for(int i=0;i<4;i++)if(c.mask&(1<<i)){w.opp[w.nf]=i;if(!face_geometry(x,i,w.f[w.nf]))return false;w.nf++;}return true;}
+AD bool load(Request r,int e,Work& w){w={};V x[4];auto c=r.cells[e];for(int i=0;i<4;i++){int j=c.node[i];if(j<0||j>=r.np)return false;w.pn[i]=j;x[i]=r.points[j];w.nut[i]=r.nut[j];w.k[i]=r.k[j];for(int a=0;a<3;a++){w.id[4*a+i]=a*r.np+j;w.u[4*a+i]=r.u[w.id[4*a+i]];}}if(!geometry(x,w.g,r.p.formulation))return false;for(int i=0;i<4;i++)if(c.mask&(1<<i)){w.opp[w.nf]=i;if(!face_geometry(x,i,w.f[w.nf]))return false;w.nf++;}return true;}
 // All five momentum/pressure graphs are repetitions of the same nodal CSR.
 // Find only 16 local nodal-pair slots per cell, rather than searching for
 // each of the 304 entries independently. No global scatter-map allocation.
@@ -68,7 +68,7 @@ __global__ void wall_traction_kernel(Request r,const int*ids,int n){int i=blockI
 #endif
 
 AD int qcount(Request r,const Work&w){if(r.variant==0||r.variant==3)return 27;if(r.variant==2)return r.p.bf&&w.nf?36:1;return r.p.bf&&w.nf?27:(r.variant==4?31:4);}
-AD bool prep(Request r,const Work&w,int q,Quad&z){if(r.variant!=2){bool bulk=!(r.p.bf&&w.nf);if(r.variant==4&&bulk)return prepare(w.g,w.f,w.nf,w.u,w.nut,r.p,q<4?q:q-4,z,q<4);return prepare(w.g,w.f,w.nf,w.u,w.nut,r.p,q,z,r.variant==1&&bulk);}z={};if(r.p.bf&&w.nf)rule_static_wall(q,z.N,z.w);else{for(int j=0;j<4;j++)z.N[j]=.25;z.w=1.;}z.w*=w.g.vol;basis(w.g,w.f,r.p.bf?w.nf:0,z.N,z.b);return true;}
+AD bool prep(Request r,const Work&w,int q,Quad&z){if(r.variant!=2){bool bulk=!(r.p.bf&&w.nf);if(r.variant==4&&bulk)return prepare(w.g,w.f,w.nf,w.u,w.nut,r.p,q<4?q:q-4,z,q<4);return prepare(w.g,w.f,w.nf,w.u,w.nut,r.p,q,z,r.variant==1&&bulk);}z={};if(r.p.bf&&w.nf)rule_static_wall(q,z.N,z.w,r.p.formulation);else{for(int j=0;j<4;j++)z.N[j]=.25;z.w=1.;}z.w*=w.g.vol;basis(w.g,w.f,r.p.bf?w.nf:0,z.N,z.b);return true;}
 AD double term(Request r,const Work&w,const Quad&z,int k,int q){if(r.variant!=2){Params p=r.p;bool split_rule=r.variant==4&&!(r.p.bf&&w.nf);if(split_rule&&q<4)p.gd=p.supg=p.pspg=0.;return entry(w.g,z,p,k,r.variant!=0,split_rule&&q>=4);}if(k<144){const auto&a=z.b[k/12];const auto&b=z.b[k%12];double v=-2./3*a.div*b.div;for(int d=0;d<3;d++)for(int e=0;e<3;e++)v+=a.g[d][e]*(b.g[d][e]+b.g[e][d]);return z.w*r.p.nu*v;}if(k<192)return -z.w*z.N[(k-144)/12]*z.b[(k-144)%12].div;return 0.;}
 // Affine interior P1: exact algebraic reduction of the generic basis contractions.
 // No change in quadrature or stabilization coefficients.
@@ -76,7 +76,7 @@ struct BulkQuad {double N[4],w,nu,tm,tc,adv[4],strong[12][3];};
 AD bool bulk_prep(Request r,const Work&w,int q,BulkQuad&z){
  z={};rule_light(q,z.N,z.w);z.w*=w.g.vol;V wind{},gn{};z.nu=r.p.nu;
  for(int i=0;i<4;i++){z.nu+=w.nut[i]*z.N[i];for(int a=0;a<3;a++){wind[a]+=z.N[i]*w.u[4*a+i];gn[a]+=w.nut[i]*w.g.g[i][a];}}
- double m=36*z.nu*z.nu*w.g.m2;for(int a=0;a<3;a++)for(int b=0;b<3;b++)m+=wind[a]*w.g.metric[a][b]*wind[b];z.tm=1/sqrt(m);z.tc=1/(z.tm*w.g.g2);
+ z.tm=momentum_tau(wind,w.g,z.nu,r.p.formulation);z.tc=1/(z.tm*w.g.g2);
  if(!(z.nu>0)||!std::isfinite(z.tm)||!std::isfinite(z.tc))return false;
  for(int j=0;j<4;j++){auto g=w.g.g[j];z.adv[j]=dot(wind,g);double v=z.adv[j]-dot(gn,g);for(int b=0;b<3;b++)for(int a=0;a<3;a++)z.strong[4*b+j][a]=(a==b?v:0.)-gn[b]*g[a]+2./3*gn[a]*g[b];}
  return true;
@@ -96,8 +96,7 @@ struct MomentData {V gn;double nu_int,tm_int,tc_int,adv_tm[4],conv[16],advadv[16
 AD bool moment_q(Request r,const Work&w,int q,MomentQuad&z){
  double N[4],wt;rule_light(q,N,wt);V wind{};double nu=r.p.nu;
  for(int i=0;i<4;i++){nu+=N[i]*w.nut[i];for(int a=0;a<3;a++)wind[a]+=N[i]*w.u[4*a+i];}
- double m=36*nu*nu*w.g.m2;for(int a=0;a<3;a++)for(int b=0;b<3;b++)m+=wind[a]*w.g.metric[a][b]*wind[b];
- double tm=1/sqrt(m),tc=1/(tm*w.g.g2);if(!(nu>0)||!std::isfinite(tm)||!std::isfinite(tc))return false;
+ double tm=momentum_tau(wind,w.g,nu,r.p.formulation),tc=1/(tm*w.g.g2);if(!(nu>0)||!std::isfinite(tm)||!std::isfinite(tc))return false;
  z.tm=wt*w.g.vol*tm;z.tc=wt*w.g.vol*tc;for(int j=0;j<4;j++)z.adv[j]=dot(wind,w.g.g[j]);return true;
 }
 AD void moment_pair(const Work&w,const MomentQuad*z,MomentData&m,int k){

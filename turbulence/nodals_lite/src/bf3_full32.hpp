@@ -4,8 +4,8 @@ struct V { float x[3]; AD float& operator[](int i){return x[i];} AD float operat
 AD float dot(V a,V b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
 struct Geo {V g[4]; float metric[3][3], m2,g2,vol;};
 struct Face {int local[3]; V n; float area,y;};
-struct Params {float nu,gd,supg,pspg;int bf;};
-AD void rule(int k,float* N,float& w){const float x[3]={.11270166537925831148f,.5f,.88729833462074168852f},v[3]={5.f/18,4.f/9,5.f/18};int i=k/9,j=k/3%3,l=k%3;float a=x[i],b=x[j],c=x[l];N[0]=(1-a)*(1-b)*(1-c);N[1]=a;N[2]=(1-a)*b;N[3]=(1-a)*(1-b)*c;w=6*v[i]*v[j]*v[l]*(1-a)*(1-a)*(1-b);}
+struct Params {float nu,gd,supg,pspg;int bf;int formulation;};
+AD void rule(int k,float* N,float& w,int mode){if(!(mode&tet::LEGACY_QUADRATURE)){double dN[4],dw;tet::rule(k,dN,dw,mode);for(int i=0;i<4;i++)N[i]=float(dN[i]);w=float(dw);return;}const float x[3]={.11270166537925831148f,.5f,.88729833462074168852f},v[3]={5.f/18,4.f/9,5.f/18};int i=k/9,j=k/3%3,l=k%3;float a=x[i],b=x[j],c=x[l];N[0]=(1-a)*(1-b)*(1-c);N[1]=a;N[2]=(1-a)*b;N[3]=(1-a)*(1-b)*c;w=6*v[i]*v[j]*v[l]*(1-a)*(1-a)*(1-b);}
 struct Work {Geo g; Face f[4]; int nf; float u[12],nut[4];};
 struct Request {Params p;};
 struct MomentData {V gn;float nu_int,tm_int,tc_int,adv_tm[4],conv[16],advadv[16],gg[16];};
@@ -24,7 +24,7 @@ struct LRQuad {float N[4],w,nu,tm,tc,adv[4]; LRBubble b[4];};
 struct LRData {LRQuad q[27];MomentData m;float coeff[4][12];float A[16][16],D[4][16],G[16][4];};
 AD void lr_coeff(const Work&w,LRData&d,int f){for(int i=0;i<12;i++){bool on=false;for(int j=0;j<3;j++)on=on||i%4==w.f[f].local[j];d.coeff[f][i]=on?(-20.f/27*w.f[f].n[i/4]):0.f;}}
 AD bool lr_quad(Request r,const Work&w,const LRData&d,int q,LRQuad&z){
- rule(q,z.N,z.w);z.w*=w.g.vol;z.nu=r.p.nu;V wind{},gn{};
+ rule(q,z.N,z.w,r.p.formulation);z.w*=w.g.vol;z.nu=r.p.nu;V wind{},gn{};
  for(int i=0;i<4;i++){z.nu+=w.nut[i]*z.N[i];for(int a=0;a<3;a++){wind[a]+=z.N[i]*w.u[4*a+i];gn[a]+=w.nut[i]*w.g.g[i][a];}}
  // Each scalar bubble and gradient computed exactly once, not once per corrected basis.
  for(int f=0;f<w.nf;f++){
@@ -33,7 +33,7 @@ AD bool lr_quad(Request r,const Work&w,const LRData&d,int q,LRQuad&z){
    for(int l=0;l<3;l++){b.grad[l]+=27*z.N[s]*z.N[t]*w.g.g[p][l];hn[l]+=h*(gs[l]*dt+gt[l]*ds);}}
   float alpha=0.f;for(int l=0;l<12;l++)alpha+=d.coeff[f][l]*w.u[l];for(int a=0;a<3;a++){wind[a]+=alpha*b.val*F.n[a];b.strong[a]=F.n[a]*lap+hn[a]/3;}
  }
- float metric=36*z.nu*z.nu*w.g.m2;for(int a=0;a<3;a++)for(int b=0;b<3;b++)metric+=wind[a]*w.g.metric[a][b]*wind[b];float tm=1/sqrtf(metric),tc=1/(tm*w.g.g2);if(!(z.nu>0)||!std::isfinite(tm)||!std::isfinite(tc))return false;z.tm=z.w*tm;z.tc=z.w*tc;
+ float tm=tet::momentum_tau(wind,w.g,z.nu,r.p.formulation),tc=1/(tm*w.g.g2);if(!(z.nu>0)||!std::isfinite(tm)||!std::isfinite(tc))return false;z.tm=z.w*tm;z.tc=z.w*tc;
  for(int i=0;i<4;i++)z.adv[i]=dot(wind,w.g.g[i]);
  for(int f=0;f<w.nf;f++){auto &b=z.b[f];V n=w.f[f].n;float gn_g=dot(gn,b.grad),gn_n=dot(gn,n),div=dot(n,b.grad);b.adv=dot(wind,b.grad);for(int a=0;a<3;a++)b.strong[a]=n[a]*(b.adv-gn_g)-gn_n*b.grad[a]-z.nu*b.strong[a]+2.f/3*gn[a]*div;}
  return true;
@@ -78,7 +78,7 @@ AD void lr_aug(Request r,const Work&w,LRData&d,int k
 AD float lr_final(Request r,const Work&w,const LRData&d,int k){if(k<144){int i=k/12,j=k%12;float v=d.A[i][j];for(int f=0;f<w.nf;f++){float ci=d.coeff[f][i],cj=d.coeff[f][j];v+=ci*d.A[12+f][j]+cj*d.A[i][12+f];for(int g=0;g<w.nf;g++)v+=ci*d.A[12+f][12+g]*d.coeff[g][j];}return v;}if(k<192)return 0.f;if(k<240){int i=(k-192)/12,j=(k-192)%12;float v=d.D[i][j];for(int f=0;f<w.nf;f++)v+=d.D[i][12+f]*d.coeff[f][j];return v;}if(k<288){int i=(k-240)/4,j=(k-240)%4;float v=d.G[i][j];for(int f=0;f<w.nf;f++)v+=d.coeff[f][i]*d.G[12+f][j];return v;}return moment_entry(r,w,d.m,k);}
 
 AD void convert(const tet::Work&w,Work&f){f.nf=w.nf;f.g.vol=float(w.g.vol);f.g.m2=float(w.g.m2);f.g.g2=float(w.g.g2);for(int i=0;i<4;i++){f.nut[i]=float(w.nut[i]);for(int a=0;a<3;a++)f.g.g[i][a]=float(w.g.g[i][a]);}for(int a=0;a<3;a++)for(int b=0;b<3;b++)f.g.metric[a][b]=float(w.g.metric[a][b]);for(int j=0;j<12;j++)f.u[j]=float(w.u[j]);for(int j=0;j<w.nf;j++){for(int a=0;a<3;a++){f.f[j].local[a]=w.f[j].local[a];f.f[j].n[a]=float(w.f[j].n[a]);}f.f[j].area=float(w.f[j].area);f.f[j].y=float(w.f[j].y);}}
-AD Request params(tet::Request r){return {{float(r.p.nu),float(r.p.gd),float(r.p.supg),float(r.p.pspg),r.p.bf}};}
+AD Request params(tet::Request r){return {{float(r.p.nu),float(r.p.gd),float(r.p.supg),float(r.p.pspg),r.p.bf,r.p.formulation}};}
 } // namespace lr32
 inline bool lr_cpu(Request r,const Work&w,double*sum){lr32::Work f;lr32::convert(w,f);auto p=lr32::params(r);lr32::LRData d;lr32::LRStabData s;for(int j=0;j<f.nf;j++)lr32::lr_coeff(f,d,j);for(int q=0;q<27;q++)if(!lr32::lr_quad(p,f,d,q,d.q[q]))return false;for(int i=0;i<16;i++)lr32::lr_moment(p,f,d,i);for(int i=0;i<4*f.nf;i++)lr32::lr_stab_moment(f,d,s,i);int n=12+f.nf;for(int k=0;k<n*n+8*n;k++)lr32::lr_aug(p,f,d,k,s);for(int k=0;k<entries;k++){sum[k]=double(lr32::lr_final(p,f,d,k));if(!std::isfinite(sum[k]))return false;}return true;}
 #ifdef __CUDACC__

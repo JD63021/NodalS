@@ -14,7 +14,7 @@ RD void nut_element(NutRequest r,int e){
   x[j]=r.points[n]; k[j]=r.k[n];tau[j]=r.tau[n];
   for(int d=0;d<3;d++)u[j][d]=r.u[d*r.np+n];
  }
- Geo g;if(!geometry(x,g)){fail(r.err);return;}
+ Geo g;if(!geometry(x,g,r.p.formulation)){fail(r.err);return;}
  double gu0[3][3]={};
  for(int j=0;j<4;j++)for(int d=0;d<3;d++)for(int h=0;h<3;h++)gu0[d][h]+=u[j][d]*g.g[j][h];
  Face f[4]; V amp[4]; int nf=0;
@@ -29,7 +29,7 @@ RD void nut_element(NutRequest r,int e){
  int nq=light?4:27,off=r.offsets?r.offsets[e]:27*e;
  if(r.offsets&&r.offsets[e+1]-off!=nq){fail(r.err);return;}
  for(int q=0;q<nq;q++){
-  double N[4],wt;if(light)rule_light(q,N,wt);else rule(q,N,wt);wt*=g.vol;
+  double N[4],wt;if(light)rule_light(q,N,wt);else rule(q,N,wt,r.p.formulation);wt*=g.vol;
   double K=0,T=0;for(int j=0;j<4;j++){K+=N[j]*k[j];T+=N[j]*tau[j];}
   K=fmax(K,1e-12);T=fmax(T,1e-8);double om=1/T;
   double S=S0;

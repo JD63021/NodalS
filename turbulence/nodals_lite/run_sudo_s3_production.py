@@ -3,12 +3,15 @@ import numpy as np
 from native import Native,ElementParams,arr,ptr,P,ROOT
 from mesh_input import boundary
 from wall_distance import evaluate
+from formulation import formulation_mode, formulation_settings, note_restart_formulation
 from host_memory import sample
 
 def facegeo(X,F):
     a,b,c=X[F].transpose(1,0,2);cr=np.cross(b-a,c-a);norm=np.linalg.norm(cr,axis=1);return norm/2,cr/norm[:,None]
 
 def run(cfg):
+    form=formulation_mode(cfg)
+    print("FORMULATION", formulation_settings(cfg), flush=True)
     precision=cfg.setdefault("bf3_precision","fp64")
     if precision not in ("fp32","fp64","full32"):raise ValueError("bf3_precision must be fp32, fp64 or full32")
     os.environ["NODALS_BF3_MOMENTS"]=precision if precision in ("fp32","full32") else "stabilized"
@@ -58,10 +61,10 @@ def run(cfg):
     if 'inlet_speed' in cfg:
         if 'inlet_direction' not in m:raise ValueError('inlet_speed requires imported normal direction')
         bc.reshape(3,n)[:,inlet]=cfg['inlet_speed']*m['inlet_direction'][:,None];x[:3*n].reshape(3,n)[:,inlet]=bc.reshape(3,n)[:,inlet]
-    ki=cfg['inlet_k'];taui=cfg['inlet_tau'];k=np.full(n,ki);tau=np.full(n,taui);mesh_seconds=time.perf_counter()-t;t=time.perf_counter();dist,dist_offsets,wall_info=evaluate(X,E,wf,mask if bf else np.zeros_like(mask),light=bool(optimized) and optimized!="full",threads=cfg.get('wall_threads',16),packed=cfg.get('packed_wall_distance',True),reference=cfg.get('wall_distance_reference',False))
+    ki=cfg['inlet_k'];taui=cfg['inlet_tau'];k=np.full(n,ki);tau=np.full(n,taui);mesh_seconds=time.perf_counter()-t;t=time.perf_counter();dist,dist_offsets,wall_info=evaluate(X,E,wf,mask if bf else np.zeros_like(mask),light=bool(optimized) and optimized!="full",threads=cfg.get('wall_threads',16),packed=cfg.get('packed_wall_distance',True),reference=cfg.get('wall_distance_reference',False),formulation=form)
     distance_seconds=time.perf_counter()-t;t=time.perf_counter();
     host_setup["distance"]=sample()
-    native=Native(X,E,mask,ElementParams(nu,cfg['graddiv'],cfg['supg'],cfg['pspg'],int(bf)),cfg['backend'],dist,optimized,cfg.get('amg_refresh','cached'),cfg.get('persistent_flow',False),compact,cfg.get('fast_interior',False),cfg.get('compact_walls',False),dist_offsets=dist_offsets,host_lean=host_lean,host_threads=cfg.get("host_threads",16) if cfg.get("host_parallel",True) else 0,g4b_backend=cfg.get("g4b_backend","host"),audit_g4b=cfg.get("audit_g4b",False),g4c2=cfg.get("g4c2",False),g4c2_audit=cfg.get("audit_g4c",False) or cfg.get("audit_nodal_blocks",False),nut_projection=cfg.get("nut_projection","baseline"),scalar_execution=cfg.get("scalar_execution","mixed"));windex=np.searchsorted(native.wall_keys,4*we+wo);assert np.array_equal(native.wall_keys[windex],4*we+wo);pattern_seconds=time.perf_counter()-t
+    native=Native(X,E,mask,ElementParams(nu,cfg['graddiv'],cfg['supg'],cfg['pspg'],int(bf),form),cfg['backend'],dist,optimized,cfg.get('amg_refresh','cached'),cfg.get('persistent_flow',False),compact,cfg.get('fast_interior',False),cfg.get('compact_walls',False),dist_offsets=dist_offsets,host_lean=host_lean,host_threads=cfg.get("host_threads",16) if cfg.get("host_parallel",True) else 0,g4b_backend=cfg.get("g4b_backend","host"),audit_g4b=cfg.get("audit_g4b",False),g4c2=cfg.get("g4c2",False),g4c2_audit=cfg.get("audit_g4c",False) or cfg.get("audit_nodal_blocks",False),nut_projection=cfg.get("nut_projection","baseline"),scalar_execution=cfg.get("scalar_execution","mixed"));windex=np.searchsorted(native.wall_keys,4*we+wo);assert np.array_equal(native.wall_keys[windex],4*we+wo);pattern_seconds=time.perf_counter()-t
     def wall_values(ws):
         w=ws[windex] if ws.ndim==2 else ws[we,wo];om=w[:,7];num=np.bincount(wf.ravel(),weights=np.repeat(wa*np.log(np.maximum(om,1e-8))/3,3),minlength=n);tb=tau.copy();tb[wall]=np.exp(-num[wall]/wden[wall]);tb[inlet]=taui;return w,tb
     def residual(blocks,rhs):
@@ -97,6 +100,7 @@ def run(cfg):
         print('FRESH START: saved iteration-zero potential velocity; p=0, uniform inlet k/tau; no converged restart',flush=True)
     if cfg.get('restart_checkpoint'):
         with np.load(cfg['restart_checkpoint']) as cp:
+            note_restart_formulation(cp,cfg)
             if not np.array_equal(cp['X'],X) or not np.array_equal(cp['E'],E):raise ValueError('restart geometry/connectivity differs')
             if 'physical_settings' in cp:
                 saved=json.loads(str(cp['physical_settings']));current={key:cfg.get(key) for key in saved}
@@ -110,7 +114,7 @@ def run(cfg):
     history=[];base=None;converged=False;loopstart=time.perf_counter();last_diag=None
     cycle_timings=[]
     def save_checkpoint(step):
-        fields=dict(X=X,E=E,u=x[:3*n].reshape(3,n).T,p=x[3*n:],k=k,tau=tau,nut=nut,it=source_iteration+step,source_iteration=source_iteration,residual_base=np.asarray(base),physical_settings=json.dumps({key:cfg.get(key) for key in ("nu","inlet_speed","inlet_k","inlet_tau","bf3","graddiv","supg","pspg")}))
+        fields=dict(X=X,E=E,u=x[:3*n].reshape(3,n).T,p=x[3*n:],k=k,tau=tau,nut=nut,it=source_iteration+step,source_iteration=source_iteration,residual_base=np.asarray(base),formulation_settings=json.dumps(formulation_settings(cfg)),physical_settings=json.dumps({key:cfg.get(key) for key in ("nu","inlet_speed","inlet_k","inlet_tau","bf3","graddiv","supg","pspg")}))
         np.savez(out/'checkpoint.tmp.npz',**fields);(out/'checkpoint.tmp.npz').replace(out/'checkpoint.npz')
         if cfg.get('archive_checkpoints',False):
             d=out/'checkpoints';d.mkdir(exist_ok=True);tmp=d/'checkpoint.tmp.npz';np.savez(tmp,**fields);tmp.replace(d/f'it_{source_iteration+step:06d}.npz')
