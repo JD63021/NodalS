@@ -44,16 +44,25 @@ NB_KERNEL void nodal_inverse_kernel(int n,const double* h,double* raw,double* q,
 #ifdef __CUDACC__
  for(int i=blockIdx.x*blockDim.x+threadIdx.x;i<n;i+=blockDim.x*gridDim.x){
 #else
+#if defined(NODALS_CPU_OMP_LINEAR) && defined(_OPENMP) && !defined(__CUDACC__)
+ int first=*failure;
+ #pragma omp parallel for schedule(static) reduction(min:first) if(n>=2048)
+#endif
  for(int i=0;i<n;++i){
 #endif
   int err=invert_nodal_one(h+9*i,raw+9*i,q+9*i);if(err){
 #ifdef __CUDACC__
    atomicMin(failure,4*i+err);
+#elif defined(NODALS_CPU_OMP_LINEAR) && defined(_OPENMP) && !defined(__CUDACC__)
+   first=std::min(first,4*i+err);
 #else
    *failure=std::min(*failure,4*i+err);
 #endif
   }
  }
+#if defined(NODALS_CPU_OMP_LINEAR) && defined(_OPENMP) && !defined(__CUDACC__)
+ *failure=first;
+#endif
 }
 // No host descriptor or allocation here. Caller owns all pointers, initializes
 // failure=INT_MAX, and synchronizes before reading it. Default CUDA stream.

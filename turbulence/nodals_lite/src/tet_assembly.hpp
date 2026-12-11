@@ -13,6 +13,9 @@ struct Request {int ne,np;const Cell* cells;const V* points;const double* u,*nut
 AD void fail(int* err){
 #ifdef __CUDA_ARCH__
  atomicExch(err,1);
+#elif defined(NODALS_CPU_OMP_FLOW) && defined(_OPENMP) && !defined(__CUDACC__)
+ #pragma omp atomic write
+ *err=1;
 #else
  *err=1;
 #endif
@@ -20,6 +23,9 @@ AD void fail(int* err){
 AD void add(double* p,double v){
 #ifdef __CUDA_ARCH__
  atomicAdd(p,v);
+#elif defined(NODALS_CPU_OMP_FLOW) && defined(_OPENMP) && !defined(__CUDACC__)
+ #pragma omp atomic update
+ *p+=v;
 #else
  *p+=v;
 #endif
@@ -120,6 +126,35 @@ AD bool use_bulk(Request r,const Work&w){return r.fast_interior&&r.variant==1&&!
 #ifdef NODALS_BF3_LR
 #include "bf3_lowrank.hpp"
 #endif
+#if defined(NODALS_CPU_OMP_FLOW) && defined(_OPENMP) && !defined(__CUDACC__)
+// CPU-only opt-in. The local element body is identical to the serial path.
+// Returns are local to the cell. The shared error flag is checked by the caller.
+inline void assemble_cpu_cell(Request r,int e){Work w;if(!load(r,e,w)){fail(r.err);return;}double sum[entries]={};if(r.fast_interior)for(int t=0;t<16;t++)make_slot(r,w,t);
+#ifdef NODALS_BF3_LR
+if(lr_active(r,w)){if(!lr_cpu(r,w,sum)){fail(r.err);return;}}else
+#endif
+if(use_bulk(r,w)&&r.fast_interior>=2){MomentQuad z[4];MomentData m;for(int q=0;q<4;q++)if(!moment_q(r,w,q,z[q])){fail(r.err);return;}for(int t=0;t<16;t++)moment_pair(w,z,m,t);for(int t=0;t<entries;t++)sum[t]=moment_entry(r,w,m,t);}else if(use_bulk(r,w)){for(int q=0;q<4;q++){BulkQuad z;if(!bulk_prep(r,w,q,z)){fail(r.err);return;}for(int t=0;t<entries;t++)sum[t]+=bulk_term(r,w,z,t);}}else for(int q=0;q<qcount(r,w);q++){Quad z;if(!prep(r,w,q,z)){fail(r.err);return;}for(int t=0;t<entries;t++)sum[t]+=term(r,w,z,t,q);}for(int t=0;t<entries;t++)if(sum[t]!=0)store(r,w,t,sum[t]);if(r.variant!=2
+#ifdef NODALS_WALL_SPLIT
+&&!wall_split_active(r)
+#endif
+)for(int f=0;f<w.nf;f++)wall(r,w,e,f);
+}
+inline void assemble_cpu(Request r){
+ // Dynamic scheduling is deliberately deferred; the runtime schedule can be
+ // selected via OMP_SCHEDULE to balance the more expensive wall cells.
+ #pragma omp parallel for schedule(runtime)
+ for(int e=0;e<r.ne;e++)assemble_cpu_cell(r,e);
+ // Separate worksharing regions impose barriers between wall state and traction.
+#ifdef NODALS_WALL_SPLIT
+ if(wall_split_active(r)){
+  #pragma omp parallel for schedule(runtime)
+  for(int e=0;e<r.ne;e++)if(r.cells[e].mask)wall_state_cell(r,e);
+  #pragma omp parallel for schedule(runtime)
+  for(int e=0;e<r.ne;e++)if(r.cells[e].mask)wall_apply_cell(r,e);
+ }
+#endif
+}
+#else
 inline void assemble_cpu(Request r){for(int e=0;e<r.ne;e++){Work w;if(!load(r,e,w)){fail(r.err);return;}double sum[entries]={};if(r.fast_interior)for(int t=0;t<16;t++)make_slot(r,w,t);
 #ifdef NODALS_BF3_LR
 if(lr_active(r,w)){if(!lr_cpu(r,w,sum)){fail(r.err);return;}}else
@@ -133,6 +168,7 @@ if(use_bulk(r,w)&&r.fast_interior>=2){MomentQuad z[4];MomentData m;for(int q=0;q
 if(wall_split_active(r)){for(int e=0;e<r.ne;e++)if(r.cells[e].mask)wall_state_cell(r,e);for(int e=0;e<r.ne;e++)if(r.cells[e].mask)wall_apply_cell(r,e);}
 #endif
 }
+#endif
 #ifdef __CUDACC__
 // H470-style one block per cell; shared quadrature state, no persistent scatter map.
 __global__ void volume_kernel(Request r,const int* ids){int e=ids?ids[blockIdx.x]:blockIdx.x,t=threadIdx.x;if(e>=r.ne)return;__shared__ Work w;__shared__ Quad z;__shared__ int bad;double sum[3]={};if(t==0)bad=!load(r,e,w);__syncthreads();if(bad){if(!t)fail(r.err);return;}if(r.fast_interior){if(t<16)make_slot(r,w,t);__syncthreads();}if(use_bulk(r,w)){

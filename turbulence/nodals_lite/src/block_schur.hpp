@@ -5,7 +5,11 @@ namespace smp {
 #define SC_LOOP for(int k=blockIdx.x*blockDim.x+threadIdx.x;k<nnz;k+=blockDim.x*gridDim.x)
 #else
 #define SC_K inline
+#if defined(NODALS_CPU_OMP_LINEAR) && defined(_OPENMP) && !defined(__CUDACC__)
+#define SC_LOOP _Pragma("omp parallel for schedule(static) if(nnz>=2048)") for(int k=0;k<nnz;k++)
+#else
 #define SC_LOOP for(int k=0;k<nnz;k++)
+#endif
 #endif
 // Derived from NodalS refresh_schur_kernel: merge sorted node-index rows.
 // Add the PSPG block and a full symmetric 3x3 inverse at each velocity node.

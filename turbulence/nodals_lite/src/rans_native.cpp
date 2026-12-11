@@ -12,7 +12,13 @@ using smp::Buf;
 #else
 #define RD inline
 #define RK inline
+#if defined(NODALS_CPU_OMP_SCALAR) && defined(NODALS_CPU_OMP_FLOW) && defined(_OPENMP) && !defined(__CUDACC__)
+// Scalar element kernels use M1 atomic scatter and thread-local element work.
+// Each vector/gather kernel has disjoint output indices. Small loops stay serial.
+#define RLOOP(n) _Pragma("omp parallel for schedule(static) if((n)>=2048)") for(int i=0;i<(n);i++)
+#else
 #define RLOOP(n) for(int i=0;i<(n);i++)
+#endif
 #define RR(k,n,...) k(n,__VA_ARGS__)
 #endif
 struct ScalarRequest {Request r; const double* tau,*dist; CSR M; double* rhs,*num,*den; int mode,light; const int* dist_offsets;};
@@ -120,7 +126,11 @@ namespace gal {
 #ifdef __CUDACC__
 __global__ void product(int n,tet::CSR a,tet::CSR b,tet::CSR c,int*err){int i=blockIdx.x*blockDim.x+threadIdx.x;if(i>=n)return;
 #else
-inline void product(int n,tet::CSR a,tet::CSR b,tet::CSR c,int*err){for(int i=0;i<n;i++){
+inline void product(int n,tet::CSR a,tet::CSR b,tet::CSR c,int*err){
+#if defined(NODALS_CPU_OMP_LINEAR) && defined(_OPENMP) && !defined(__CUDACC__)
+ #pragma omp parallel for schedule(static) if(n>=2048)
+#endif
+for(int i=0;i<n;i++){
 #endif
  for(int k=a.row[i];k<a.row[i+1];k++){int j=a.col[k];double v=a.val[k];if(v==0)continue;for(int l=b.row[j];l<b.row[j+1];l++){int t=tet::lookup(c,i,b.col[l]);if(t<0){tet::fail(err);continue;}c.val[t]+=v*b.val[l];}}
 #ifndef __CUDACC__
