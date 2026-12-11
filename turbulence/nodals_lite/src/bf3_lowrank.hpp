@@ -7,7 +7,7 @@ struct LRData {LRQuad q[27];MomentData m;double coeff[4][12];double A[16][16],D[
 AD bool lr_active(Request r,const Work&w){return r.variant==1&&r.fast_interior>=2&&r.p.bf&&w.nf&&r.cross_mode==0;}
 AD void lr_coeff(const Work&w,LRData&d,int f){for(int i=0;i<12;i++){bool on=false;for(int j=0;j<3;j++)on=on||i%4==w.f[f].local[j];d.coeff[f][i]=on?(-20./27*w.f[f].n[i/4]):0.;}}
 AD bool lr_quad(Request r,const Work&w,const LRData&d,int q,LRQuad&z){
- rule(q,z.N,z.w);z.w*=w.g.vol;z.nu=r.p.nu;V wind{},gn{};
+ rule(q,z.N,z.w,r.p.formulation);z.w*=w.g.vol;z.nu=r.p.nu;V wind{},gn{};
  for(int i=0;i<4;i++){z.nu+=w.nut[i]*z.N[i];for(int a=0;a<3;a++){wind[a]+=z.N[i]*w.u[4*a+i];gn[a]+=w.nut[i]*w.g.g[i][a];}}
  // Each scalar bubble and gradient computed exactly once, not once per corrected basis.
  for(int f=0;f<w.nf;f++){
@@ -16,7 +16,7 @@ AD bool lr_quad(Request r,const Work&w,const LRData&d,int q,LRQuad&z){
    for(int l=0;l<3;l++){b.grad[l]+=27*z.N[s]*z.N[t]*w.g.g[p][l];hn[l]+=h*(gs[l]*dt+gt[l]*ds);}}
   double alpha=0.;for(int l=0;l<12;l++)alpha+=d.coeff[f][l]*w.u[l];for(int a=0;a<3;a++){wind[a]+=alpha*b.val*F.n[a];b.strong[a]=F.n[a]*lap+hn[a]/3;}
  }
- double metric=36*z.nu*z.nu*w.g.m2;for(int a=0;a<3;a++)for(int b=0;b<3;b++)metric+=wind[a]*w.g.metric[a][b]*wind[b];double tm=1/sqrt(metric),tc=1/(tm*w.g.g2);if(!(z.nu>0)||!std::isfinite(tm)||!std::isfinite(tc))return false;z.tm=z.w*tm;z.tc=z.w*tc;
+ double tm=momentum_tau(wind,w.g,z.nu,r.p.formulation),tc=1/(tm*w.g.g2);if(!(z.nu>0)||!std::isfinite(tm)||!std::isfinite(tc))return false;z.tm=z.w*tm;z.tc=z.w*tc;
  for(int i=0;i<4;i++)z.adv[i]=dot(wind,w.g.g[i]);
  for(int f=0;f<w.nf;f++){auto &b=z.b[f];V n=w.f[f].n;double gn_g=dot(gn,b.grad),gn_n=dot(gn,n),div=dot(n,b.grad);b.adv=dot(wind,b.grad);for(int a=0;a<3;a++)b.strong[a]=n[a]*(b.adv-gn_g)-gn_n*b.grad[a]-z.nu*b.strong[a]+2./3*gn[a]*div;}
  return true;
