@@ -10,6 +10,11 @@ def facegeo(X,F):
     a,b,c=X[F].transpose(1,0,2);cr=np.cross(b-a,c-a);norm=np.linalg.norm(cr,axis=1);return norm/2,cr/norm[:,None]
 
 def run(cfg):
+    # Explicit new SST options use an isolated native ABI; old centroid cases retain the published route.
+    if cfg.get('wall_sampling') == 'adaptive' or cfg.get('turbulence_model') in ('ktau_sst','komega_sst'):
+        import subprocess
+        entry=pathlib.Path(__file__).resolve().parent/'wall_sst'/'run_wall_sst.py'
+        return subprocess.run([sys.executable,str(entry),'--config-stdin'],input=json.dumps(cfg),text=True).returncode
     form=formulation_mode(cfg)
     print("FORMULATION", formulation_settings(cfg), flush=True)
     precision=cfg.setdefault("bf3_precision","fp64")
