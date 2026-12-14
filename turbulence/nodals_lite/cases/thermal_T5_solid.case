@@ -1,0 +1,15 @@
+{
+  "output": "results/thermal_T5_solid",
+  "levels": [1, 2],
+  "save_vtu": true,
+  "materials": {
+    "aluminum_nominal": {"conductivity_W_mK": 200.0, "density_kg_m3": 2700.0, "cp_J_kgK": 900.0},
+    "stainless_nominal": {"conductivity_W_mK": 15.0, "density_kg_m3": 8000.0, "cp_J_kgK": 500.0}
+  },
+  "benchmarks": [
+    {"name": "T5A_slab", "geometry": "slab", "dimensions_m": [0.04, 0.02, 0.02], "cells": [12, 3, 3], "materials": ["aluminum_nominal"], "heat_generation_W_m3": [0.0], "end_temperatures_K": [300.0, 310.0]},
+    {"name": "T5B_heated_slab", "geometry": "slab", "dimensions_m": [0.04, 0.02, 0.02], "cells": [12, 3, 3], "materials": ["aluminum_nominal"], "heat_generation_W_m3": [1000000.0], "end_temperatures_K": [300.0, 300.0]},
+    {"name": "T5C_heated_cylinder", "geometry": "cylinder", "radius_m": 0.04, "length_m": 0.08, "radial_cells_per_region": 8, "azimuthal_cells": 48, "axial_cells": 4, "materials": ["aluminum_nominal"], "heat_generation_W_m3": [1000000.0], "wall_temperature_K": 300.0},
+    {"name": "T5D_composite_cylinder", "geometry": "cylinder", "radius_m": 0.04, "interface_radius_m": 0.02, "length_m": 0.08, "radial_cells_per_region": 8, "azimuthal_cells": 48, "axial_cells": 4, "materials": ["aluminum_nominal", "stainless_nominal"], "heat_generation_W_m3": [1000000.0, 0.0], "wall_temperature_K": 300.0}
+  ]
+}
