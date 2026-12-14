@@ -1,0 +1,14 @@
+{
+  "flow_prefix": "results/laminar_L03_fast_69k",
+  "flow_run": null,
+  "output": "results/thermal_T2_pipe50_cwt",
+  "Pr": 1.0,
+  "cp": 1000.0,
+  "inlet_temperature": 300.0,
+  "wall_temperature": 310.0,
+  "supg": 1.0,
+  "transport_form": "conservative",
+  "linear_solver": "direct_lu",
+  "linear_rtol": 1e-10,
+  "linear_maxiter": 2000
+}
