@@ -79,7 +79,7 @@ def write_vtu(path,X,E,T,region,k,q):
     root=ET.Element('VTKFile',type='UnstructuredGrid',version='0.1',byte_order='LittleEndian');piece=ET.SubElement(ET.SubElement(root,'UnstructuredGrid'),'Piece',NumberOfPoints=str(len(X)),NumberOfCells=str(len(E)))
     def add(parent,name,a,typ='Float64'):
         a=np.asarray(a);d=ET.SubElement(parent,'DataArray',type=typ,Name=name,NumberOfComponents=str(a.shape[1] if a.ndim==2 else 1),format='ascii');d.text=' '.join(map(str,a.ravel()))
-    add(ET.SubElement(piece,'PointData',Scalars='T'),'T',T);cd=ET.SubElement(piece,'CellData');add(cd,'material_id',region,'Int32');add(cd,'conductivity_W_mK',k[region]);add(cd,'heat_source_W_m3',q[region]);add(ET.SubElement(piece,'Points'),'Points',X);cells=ET.SubElement(piece,'Cells');add(cells,'connectivity',E,'Int32');add(cells,'offsets',4*np.arange(1,len(E)+1),'Int32');add(cells,'types',np.full(len(E),10),'UInt8');ET.ElementTree(root).write(path,encoding='utf-8',xml_declaration=True)
+    add(ET.SubElement(piece,'PointData',Scalars='T'),'T',T);cd=ET.SubElement(piece,'CellData');add(cd,'material_id',region,'Int32');add(cd,'conductivity_W_mK',k[region]);add(cd,'heat_source_W_m3',q[region]);add(ET.SubElement(piece,'Points'),'Points',X);cells=ET.SubElement(piece,'Cells');add(cells,'connectivity',E.ravel(),'Int32');add(cells,'offsets',4*np.arange(1,len(E)+1),'Int32');add(cells,'types',np.full(len(E),10),'UInt8');ET.ElementTree(root).write(path,encoding='utf-8',xml_declaration=True)
 
 def run_one(c,materials,lev,out,save_fields):
     start=time.perf_counter();X,E,region=(slab if c['geometry']=='slab' else cylinder)(c,lev);n=len(X)
