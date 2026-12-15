@@ -5,7 +5,19 @@ ROOT=Path(__file__).resolve().parent
 
 def resolve(cfg):
     c=dict(cfg)
-    c.setdefault('wall_sampling','centroid');c.setdefault('turbulence_model','ktau_sst')
+    c.setdefault('wall_sampling','adaptive' if 'boundaries' in c else 'centroid');c.setdefault('turbulence_model','ktau_sst')
+    if 'boundaries' in c:
+        first=next((b for b in c['boundaries'].values() if b.get('type')=='velocity_inlet'),None)
+        if first is None:raise ValueError('At least one velocity inlet required')
+        c.setdefault('inlet_k',float(first['k']))
+        c.setdefault('inlet_omega',float(first['omega']))
+        c.setdefault('inlet_tau',1./float(first['omega']))
+        c.setdefault('adaptive_centroid_guard',True)
+        c.setdefault('adaptive_tau_centroid_guard',True)
+        if 'inlet_speed' in c:raise ValueError('Use per-patch velocity, not global inlet_speed')
+        if c.get('g4c2') or c.get('g4d1'):raise ValueError('Named boundaries initially require standard host reduction')
+        c.setdefault('force_every',20)
+        c.setdefault('fixed_run_outputs',True)
     if c['turbulence_model']=='sst':c['turbulence_model']='ktau_sst'
     if c['wall_sampling'] not in ('centroid','adaptive'):raise ValueError('wall_sampling must be centroid or adaptive')
     if c['turbulence_model'] not in ('ktau_sst','komega_sst'):raise ValueError('Select ktau_sst or komega_sst')
