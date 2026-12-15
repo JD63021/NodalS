@@ -13,7 +13,7 @@ def _keys(f):
 
 
 class Ports:
-    """Independent velocity and turbulence inlets; common natural outlet traction."""
+    """Independent velocity and turbulence inlets; independent natural outlet traction."""
     def __init__(self, cfg, mesh, X, E, faces, owner, tags):
         self.cfg = cfg
         self.X = X
@@ -46,8 +46,8 @@ class Ports:
                     raise ValueError('Empty, overlapping or incorrectly typed patch ' + name)
                 used.update(keys)
                 group[name] = np.array([index[k] for k in sorted(keys)], dtype=int)
-                if tag == 2 and float(bc.get('pressure_Pa', 0.)) != 0.:
-                    raise ValueError('Only common zero natural outlet traction is implemented')
+                if tag == 2 and not np.isfinite(float(bc.get('pressure_Pa', 0.))):
+                    raise ValueError('Nonfinite outlet pressure: ' + name)
             if used != set(index):
                 raise ValueError('Named patches must partition the complete exterior')
             physical = _keys(mesh['traction_faces']) if 'traction_faces' in mesh else _keys(mesh['wall_faces'])
@@ -94,6 +94,17 @@ class Ports:
                 raise ValueError('Conflicting inlet data on shared nodes: ' + name)
             v[nodes], kb[nodes], sb[nodes], seen[nodes] = u, ki, si, True
         return v, kb, sb
+
+    def pressure_rhs(self, rho):
+        """Natural total traction -p_out*n; kinematic units; component-major DOFs."""
+        if not np.isfinite(rho) or rho <= 0:
+            raise ValueError('Density must be positive')
+        rhs = np.zeros_like(self.X)
+        for name in self.outlets:
+            f, a, n = self.groups[name]
+            p = float(self.cfg.get('boundaries', {}).get(name, {}).get('pressure_Pa', 0.))/rho
+            np.add.at(rhs, f.ravel(), np.repeat((-p*a/3)[:,None]*n, 3, axis=0))
+        return rhs.T.ravel()
 
     def diagnostics(self, U, P, rho):
         result = {}
