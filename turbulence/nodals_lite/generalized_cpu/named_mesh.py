@@ -38,7 +38,7 @@ def build_mesh(X, E, patches, cfg, scale=1.):
     if set(patches)!=set(mapping): raise ValueError('Physical surface names must match boundaries exactly')
     groups={0:[],1:[],2:[]};physical=[];d=dict(X=X,E=E)
     for name,bc in mapping.items():
-        typ=bc['type'];tag={'wall_function':0,'slip':0,'velocity_inlet':1,'pressure_outlet':2}[typ]
+        typ=bc['type'];tag={'wall_function':0,'slip':0,'no_slip':0,'velocity_inlet':1,'pressure_outlet':2}[typ]
         f=np.asarray(patches[name])
         if f.ndim!=2 or f.shape[1]!=3 or f.dtype.kind not in 'iu' or not len(f) or f.min()<0 or f.max()>=len(remap): raise ValueError('Invalid triangle patch '+name)
         f=remap[f]
@@ -48,7 +48,7 @@ def build_mesh(X, E, patches, cfg, scale=1.):
         if len(np.unique(ix))!=len(ix) or np.any(tags[ix]>=0): raise ValueError('Overlapping patch '+name)
         tags[ix]=tag;f=F[ix].astype(np.int32);groups[tag].append(f)
         d[('patch_' if tag==0 else 'inlet_patch_' if tag==1 else 'outlet_patch_')+name]=f
-        if typ=='wall_function': physical.append(f)
+        if typ in ('wall_function','no_slip'): physical.append(f)
     if np.any(tags<0) or not all(groups.values()) or not physical: raise ValueError('Need complete exterior, inlet, outlet, and physical wall')
     for i,key in enumerate(('wall_faces','inlet_faces','outlet_faces')):d[key]=np.concatenate(groups[i])
     d['traction_faces']=np.concatenate(physical);d['turbulence_wall_faces']=d['traction_faces'].copy()
