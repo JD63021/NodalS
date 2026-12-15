@@ -155,7 +155,11 @@ def run(cfg):
     latest_adaptive_step=-1
     latest_states=None
     latest_sampling=None
-    body_forces=WallForces(m,X,E) if 'body_faces' in m else None
+    body_forces=WallForces(m,X,E) if 'body_faces' in m and ports is None else None
+    patch_forces=None
+    if ports is not None:
+        from patch_forces import PatchForces
+        patch_forces=PatchForces(X,E,wf,patch_ids,patch_names,cfg)
     history=[];base=None;converged=False;loopstart=time.perf_counter();last_diag=None
     cycle_timings=[]
     def save_checkpoint(step):
@@ -230,6 +234,14 @@ def run(cfg):
                 latest_states,latest_sampling=wall_snapshot();latest_adaptive_step=step
             row.update(body_forces.evaluate(cfg,x[:3*n].reshape(3,n).T,x[3*n:],nut,states=latest_states[mesh_order]));row['adaptive_sampling']=sampling_report(latest_sampling);print('A4_ADAPTIVE_SAMPLING',json.dumps(row['adaptive_sampling']['all_physical']),flush=True);row['force_diagnostic_seconds']=time.perf_counter()-tforce
             print(f'A4 it={source_iteration+step} CD_reaction={row["cd_reaction"]:.8g} CD_direct={row["cd_direct"]:.8g} CL_reaction={row["cl_reaction"]:.8g} CL_direct={row["cl_direct"]:.8g}',flush=True)
+        if patch_forces is not None and (step==1 or step==steps or step%cfg.get('force_every',20)==0):
+            tforce=time.perf_counter()
+            if latest_adaptive_step!=step:
+                latest_states,latest_sampling=wall_snapshot();latest_adaptive_step=step
+            row['wall_patches']=patch_forces.evaluate(cfg,x[:3*n].reshape(3,n).T,x[3*n:],nut,latest_states,latest_sampling)
+            row['adaptive_sampling']=sampling_report(latest_sampling)
+            row['force_diagnostic_seconds']=time.perf_counter()-tforce
+            print('PATCH_FORCES',step,json.dumps(row['wall_patches']),flush=True)
         history.append(row);publish_history()
         if cfg.get('backend')=='gpu':print(f'AMG it={step} rebuilt={int(row["amg_rebuilt"])} build_s={row["amg_build_seconds"]:.6f} reuse_s={row["amg_reuse_seconds"]:.6f} PCG={row["pcg"]} pressure_rel={row["pressure_true_rtol"]:.4e} k/omega={kit}/{tit} prod_s={row["production_seconds"]:.4f}',flush=True)
         if cfg.get('vtu_every',0)>0 and step%cfg['vtu_every']==0:save_vtu(step)
