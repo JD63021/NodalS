@@ -48,6 +48,10 @@ def run(cfg):
         if len(np.unique(ids))!=len(ids) or np.any(tags[ids]>=0):raise ValueError('duplicate boundary face')
         tags[ids]=i
     if np.any(tags<0) or not all(np.any(tags==i) for i in range(3)):raise ValueError('missing boundary tags')
+    ports=None
+    if 'boundaries' in cfg:
+        from generalized_patches import Ports
+        ports=Ports(cfg,m,X,E,faces,owner,tags)
     if host_lean:
         del fk,order,sortedkey,F,v,j,ids
     host_setup["boundary"]=sample()
@@ -61,7 +65,13 @@ def run(cfg):
     if 'inlet_speed' in cfg:
         if 'inlet_direction' not in m:raise ValueError('inlet_speed requires imported normal direction')
         bc.reshape(3,n)[:,inlet]=cfg['inlet_speed']*m['inlet_direction'][:,None];x[:3*n].reshape(3,n)[:,inlet]=bc.reshape(3,n)[:,inlet]
-    ki=cfg['inlet_k'];taui=float(cfg['inlet_omega'] if 'inlet_omega' in cfg else 1./cfg['inlet_tau']);assert np.isfinite(taui) and taui>0;cfg['inlet_omega']=taui;k=np.full(n,ki);tau=np.full(n,taui);mesh_seconds=time.perf_counter()-t;t=time.perf_counter();dist,dist_offsets,wall_info=evaluate(X,E,wf[turb],(mask & 15) if bf else np.zeros_like(mask),light=bool(optimized) and optimized!="full",threads=cfg.get('wall_threads',16),packed=cfg.get('packed_wall_distance',True),reference=cfg.get('wall_distance_reference',False))
+    ki=cfg['inlet_k'];taui=float(cfg['inlet_omega'] if 'inlet_omega' in cfg else 1./cfg['inlet_tau']);assert np.isfinite(taui) and taui>0;cfg['inlet_omega']=taui;k=np.full(n,ki);tau=np.full(n,taui)
+    inlet_k_values=k.copy();inlet_scalar_values=tau.copy()
+    if ports is not None:
+        v,inlet_k_values,inlet_scalar_values=ports.inlet_values(bc.reshape(3,n).T,ki,taui,direct_omega=True)
+        bc[:]=v.T.ravel();x[:3*n].reshape(3,n)[:,inlet]=v[inlet].T
+        k[inlet]=inlet_k_values[inlet];tau[inlet]=inlet_scalar_values[inlet]
+    mesh_seconds=time.perf_counter()-t;t=time.perf_counter();dist,dist_offsets,wall_info=evaluate(X,E,wf[turb],(mask & 15) if bf else np.zeros_like(mask),light=bool(optimized) and optimized!="full",threads=cfg.get('wall_threads',16),packed=cfg.get('packed_wall_distance',True),reference=cfg.get('wall_distance_reference',False))
     if cfg.get('a3_channel_audit',False):audit_distance(X,E,mask & 15,dist,dist_offsets,optimized,float(m['height']))
     distance_seconds=time.perf_counter()-t;t=time.perf_counter();
     host_setup["distance"]=sample()
@@ -69,7 +79,7 @@ def run(cfg):
     ensure_native_variant(cfg["backend"])
     native=Native(X,E,mask,ElementParams(nu,cfg['graddiv'],cfg['supg'],cfg['pspg'],int(bf)),cfg['backend'],dist,optimized,cfg.get('amg_refresh','cached'),cfg.get('persistent_flow',False),compact,cfg.get('fast_interior',False),cfg.get('compact_walls',False),dist_offsets=dist_offsets,host_lean=host_lean,host_threads=cfg.get("host_threads",16) if cfg.get("host_parallel",True) else 0,g4b_backend=cfg.get("g4b_backend","host"),audit_g4b=cfg.get("audit_g4b",False),g4c2=cfg.get("g4c2",False),g4c2_audit=cfg.get("audit_g4c",False) or cfg.get("audit_nodal_blocks",False),nut_projection=cfg.get("nut_projection","baseline"));windex=np.searchsorted(native.wall_keys,4*we+wo);assert np.array_equal(native.wall_keys[windex],4*we+wo);pattern_seconds=time.perf_counter()-t
     def wall_values(ws):
-        w=ws[windex] if ws.ndim==2 else ws[we,wo];om=w[turb,7];num=np.bincount(wf[turb].ravel(),weights=np.repeat(wa[turb]*np.log(np.maximum(om,1e-8))/3,3),minlength=n);tb=tau.copy();tb[wall]=np.exp(num[wall]/wden[wall]);tb[inlet]=taui;return w,tb
+        w=ws[windex] if ws.ndim==2 else ws[we,wo];om=w[turb,7];num=np.bincount(wf[turb].ravel(),weights=np.repeat(wa[turb]*np.log(np.maximum(om,1e-8))/3,3),minlength=n);tb=tau.copy();tb[wall]=np.exp(num[wall]/wden[wall]);tb[inlet]=inlet_scalar_values[inlet];return w,tb
     def residual(blocks,rhs):
         A,B,D,G,C=blocks;return (rhs-A@x[:3*n]-G@x[3*n:])[uf],D@x[:3*n]-C@x[3*n:]
     def scalar(which,bcv,free,old):
@@ -92,6 +102,8 @@ def run(cfg):
             d.update(f_wall=float(fw),f_pressure=float(fp),moody=float(moody),Re=float(Re),whole_moody_pct=float(100*(2*D*d['dp']/(s[-1]*U**2*moody)-1)),section_flux_error_pct=float(100*np.max(abs(q/U-1))),quarter_moody_pct=(100*(2*D*(-np.diff(np.interp(np.linspace(0,s[-1],5),s,p)))/(s[-1]/4)/U**2/moody-1)).tolist(),pmean=p.tolist(),bulk=q.tolist())
             if cfg.get('pipe50_diagnostics',False):
                 zface=(X[wf].mean(1)@axis)-(X[ids[0]].mean(0)@axis);quarter=np.minimum(3,np.maximum(0,np.floor(4*zface/s[-1]).astype(int)));shear=w[:,5]*(w[:,:3]@axis);fq=8*np.bincount(quarter,weights=wa*shear,minlength=4)/np.bincount(quarter,weights=wa,minlength=4)/U**2;d.update(quarter_wall_moody_pct=(100*(fq/moody-1)).tolist(),yplus_min=float(np.min(w[:,4]*wy/nu)),yplus_max=float(np.max(w[:,4]*wy/nu)),wall_friction_error_pct=float(100*(fw/moody-1)),developed_moody_pct=float(100*(fp/moody-1)))
+        if ports is not None:
+            d['ports']=ports.diagnostics(uv,pv,cfg.get('density',1.))
         d.update(state_audit(w,phys,wa,wn,mean,patch_ids,patch_names))
         d['a3_tau_fixed_nodes']=int(len(fixedt));d['a3_tau_free_nodes']=int(len(freet));d['a3_slip_only_nodes']=int(np.count_nonzero(np.isin(np.arange(n),wf[~phys].ravel()) & ~wall & ~inlet))
         return d
@@ -186,7 +198,7 @@ def run(cfg):
         if laminar:
             kit=tit=negk=negt=limits=0;kr=tr=kc=tc=0.
         else:
-            kb=np.zeros(n);kb[inlet]=ki;ky,kit,kr=scalar(0,kb,freek,k);negk=int(np.sum(ky<1e-12));ky=np.maximum(ky,1e-12);kc=float(np.linalg.norm(ky-k)/np.linalg.norm(k));k+=ur*(ky-k);tb0=np.zeros(n);tb0[fixedt]=tb[fixedt];ty,tit,tr=scalar(1,tb0,freet,tau);negt=int(np.sum(ty<1e-4));lo=np.maximum(1e-4,tau/2);hi=np.minimum(1e8,tau*2);limits=int(np.sum((ty[freet]<lo[freet])|(ty[freet]>hi[freet])));ty=np.clip(ty,lo,hi);ty[fixedt]=tb[fixedt];tc=float(np.linalg.norm(ty-tau)/np.linalg.norm(tau));tau+=ur*(ty-tau);nut+=ur*(native.scalar(x[:3*n],k,tau,2)-nut)
+            kb=np.zeros(n);kb[inlet]=inlet_k_values[inlet];ky,kit,kr=scalar(0,kb,freek,k);negk=int(np.sum(ky<1e-12));ky=np.maximum(ky,1e-12);kc=float(np.linalg.norm(ky-k)/np.linalg.norm(k));k+=ur*(ky-k);tb0=np.zeros(n);tb0[fixedt]=tb[fixedt];ty,tit,tr=scalar(1,tb0,freet,tau);negt=int(np.sum(ty<1e-4));lo=np.maximum(1e-4,tau/2);hi=np.minimum(1e8,tau*2);limits=int(np.sum((ty[freet]<lo[freet])|(ty[freet]>hi[freet])));ty=np.clip(ty,lo,hi);ty[fixedt]=tb[fixedt];tc=float(np.linalg.norm(ty-tau)/np.linalg.norm(tau));tau+=ur*(ty-tau);nut+=ur*(native.scalar(x[:3*n],k,tau,2)-nut)
         if not np.all(np.isfinite(np.r_[x,k,tau,nut])):raise RuntimeError('nonfinite RANS')
         row=dict(it=step,simple_iterations=len(h),simple_mom=h[-1]['rm'],simple_cont=h[-1]['rc'],simple_miss=max(h[-1]['rm'],h[-1]['rc'])>=cfg['simple_rtol'],pcg=sum(v['pcg'] for v in h),pressure_misses=sum(v['miss'] for v in h),pressure_true_rtol=h[-1]['pressure'],k_iterations=kit,tau_iterations=tit,k_true_rtol=kr,tau_true_rtol=tr,scalar_misses=int(kr>cfg['scalar_rtol'])+int(tr>cfg['scalar_rtol']),flow_change=change,k_change=kc,tau_change=tc,negative_k=negk,negative_tau=negt,tau_limited=limits,start_mom=float(local[0]/base[0]),start_cont=float(local[1]/base[1]))
         row.update(turbulence_model='komega_sst',omega_iterations=tit,omega_true_rtol=tr,omega_change=tc,negative_omega=negt,omega_limited=limits)
