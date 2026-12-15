@@ -1,5 +1,8 @@
 #pragma once
 #include "tet_element.hpp"
+#if defined(NODALS_CPU_ADAPTIVE) && !defined(__CUDACC__)
+#include <vector>
+#endif
 #ifdef __CUDACC__
 #include <cuda_runtime.h>
 #define AD __host__ __device__ inline
@@ -61,7 +64,29 @@ AD void store(Request r,const Work& w,int t,double v){
 AD void wall(Request r,const Work& w,int e,int f){auto F=w.f[f];auto s=wallstate(w.g,w.f,w.nf,f,w.u,w.k,r.p);if(r.states)r.states[r.wall_offsets?r.wall_offsets[e]+f:4*e+w.opp[f]]=s;if(!std::isfinite(s.beta)||!std::isfinite(s.omega)){fail(r.err);return;}for(int i=0;i<9;i++){int a=i/3,j=F.local[i%3],row=w.id[4*a+j];double rhs=-F.area*s.beta*s.ut[a]/3;for(int l=0;l<9;l++){int b=l/3,k=F.local[l%3];double v=wall_matrix(F,s,i,l);store_A(r,w,4*a+j,4*b+k,v);rhs+=v*w.u[4*b+k];}add(r.rhs+row,rhs);}}
 #else
 AD int wall_state_index(Request r,const Work&w,int e,int f){return r.wall_offsets?r.wall_offsets[e]+f:4*e+w.opp[f];}
-AD WallState wall_evaluate(Request r,const Work&w,int e,int f){auto s=wallstate(w.g,w.f,w.nf,f,w.u,w.k,r.p);if(r.states)r.states[wall_state_index(r,w,e,f)]=s;if(!std::isfinite(s.beta)||!std::isfinite(s.omega))fail(r.err);return s;}
+#if defined(NODALS_CPU_ADAPTIVE) && !defined(__CUDACC__)
+inline std::vector<int> cpu_adaptive_lookup;
+inline std::vector<WallState> cpu_adaptive_states;
+inline int cpu_adaptive_set(int ni,const int* idx,int ns,const WallState* states){
+ try {
+  if(ni==0&&ns==0){cpu_adaptive_lookup.clear();cpu_adaptive_states.clear();return 0;}
+  if(ni<=0||ns<=0||!idx||!states)return 1;
+  for(int i=0;i<ni;++i)if(idx[i]<-1||idx[i]>=ns)return 2;
+  for(int i=0;i<ns;++i){const auto &s=states[i];if(!std::isfinite(s.speed+s.fr+s.beta+s.yp+s.omega+s.ut[0]+s.ut[1]+s.ut[2])||s.beta<0||s.omega<0)return 3;}
+  cpu_adaptive_states.assign(states,states+ns);cpu_adaptive_lookup.assign(idx,idx+ni);return 0;
+ }catch(...){cpu_adaptive_lookup.clear();cpu_adaptive_states.clear();return 4;}
+}
+#endif
+AD WallState wall_evaluate(Request r,const Work&w,int e,int f){
+ WallState s{};
+#if defined(NODALS_CPU_ADAPTIVE) && !defined(__CUDACC__)
+ if(!cpu_adaptive_lookup.empty()){
+  int j=4*e+w.opp[f];
+  if(cpu_adaptive_lookup.size()!=4ULL*r.ne||j<0||cpu_adaptive_lookup[j]<0){fail(r.err);return s;}
+  s=cpu_adaptive_states[cpu_adaptive_lookup[j]];
+ }else
+#endif
+ s=wallstate(w.g,w.f,w.nf,f,w.u,w.k,r.p);if(r.states)r.states[wall_state_index(r,w,e,f)]=s;if(!std::isfinite(s.beta)||!std::isfinite(s.omega))fail(r.err);return s;}
 AD void wall_apply(Request r,const Work&w,int f,WallState s){auto F=w.f[f];if(!std::isfinite(s.beta)||!std::isfinite(s.omega)){fail(r.err);return;}for(int i=0;i<9;i++){int a=i/3,j=F.local[i%3],row=w.id[4*a+j];double rhs=-F.area*s.beta*s.ut[a]/3;for(int l=0;l<9;l++){int b=l/3,k=F.local[l%3];double v=wall_matrix(F,s,i,l);store_A(r,w,4*a+j,4*b+k,v);rhs+=v*w.u[4*b+k];}add(r.rhs+row,rhs);}}
 AD void wall(Request r,const Work&w,int e,int f){wall_apply(r,w,f,wall_evaluate(r,w,e,f));}
 AD bool wall_split_active(Request r){return r.variant==1&&r.fast_interior>=2&&r.p.bf&&r.cross_mode==0&&r.states;}
