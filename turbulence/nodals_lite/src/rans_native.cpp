@@ -246,3 +246,7 @@ throw std::runtime_error("scalar split requires direct reconstruction");
 extern "C" void rans_scalar_split_profile(double*p){p[0]=rn::scalar_split_profile[0];p[1]=rn::scalar_split_profile[1];}
 
 extern "C" int rans_formulation_abi(){return 1;}
+
+#if defined(NODALS_CPU_ADAPTIVE) && !defined(__CUDACC__)
+extern "C" int rans_a4_adaptive_set(int ni,const int* idx,int ns,const tet::WallState* states){return tet::cpu_adaptive_set(ni,idx,ns,states);}
+#endif
