@@ -33,7 +33,7 @@ def prepare(cfg,casefile):
     compile_if_changed(BUILD/'libdistance.so',common+['-fopenmp',str(vs/'wall_distance.cpp')],list(vs.glob('*.hpp'))+[vs/'wall_distance.cpp'])
     for n in ('a4','a7'):
         p=ROOT/(n+'_adaptive_sampler.cpp')
-        changed=compile_if_changed(BUILD/('lib'+n+'_adaptive_sampler.so'),common+['-fopenmp',str(p)],[p])
+        changed=compile_if_changed(BUILD/('lib'+n+'_adaptive_sampler.so'),common+['-fopenmp',str(p)],[p, ROOT/'centroid_guard.hpp'] if n=='a7' else [p])
         if changed:(BUILD/'sampler_audit.ok').unlink(missing_ok=True)
     if not (BUILD/'sampler_audit.ok').is_file():
         for p in ('AUDIT_A4_ADAPTIVE.py','AUDIT_A7.py','AUDIT_TARGET_SELECTION.py'):
