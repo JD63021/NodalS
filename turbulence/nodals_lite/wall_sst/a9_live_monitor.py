@@ -39,6 +39,28 @@ def draw(fig,axes,rows,run):
       ('Ahmed drag','CD',False,[('cd_reaction','Reaction'),('cd_direct','Direct'),('cd_galerkin','No stabilization')]),
       ('Ahmed lift','CL',False,[('cl_reaction','Reaction'),('cl_direct','Direct'),('cl_galerkin','No stabilization')]),
     ]
+    # New named-patch histories use dynamic series; legacy Ahmed plots remain intact.
+    ports=sorted({name for r in rows for name in r.get('ports',{})})
+    patches=sorted({name for r in rows for name in r.get('wall_patches',{})})
+    if ports or patches:
+        flat=[]
+        for row in rows:
+            r=dict(row)
+            for name,d in row.get('ports',{}).items():
+                r['port_pressure:'+name]=d['pressure_Pa']
+                r['port_flow:'+name]=d['flow_m3_s']
+            for name,d in row.get('wall_patches',{}).items():
+                for j,axis in enumerate('xyz'):
+                    r['patch_force:'+name+':'+axis]=d['reaction_plus_shear_N'][j]
+                r['patch_shear:'+name]=d['mean_wall_shear_Pa']
+            flat.append(r)
+        rows=flat
+        if ports:
+            specs[8]=('Port pressures','Pressure [Pa]',False,[('port_pressure:'+p,p) for p in ports])
+            specs[9]=('Port flow rates (outward positive)','Flow [m³/s]',False,[('port_flow:'+p,p) for p in ports])
+        if patches:
+            specs[4]=('Wall shear by patch','Mean wall shear [Pa]',False,[('patch_shear:'+p,p) for p in patches])
+            specs[7]=('Wall forces (reaction + shear)','Force [N]',False,[('patch_force:'+p+':'+a,p+' F'+a) for p in patches for a in 'xyz'])
     for ax,(title,ylabel,log,curves) in zip(axes,specs):
         ax.clear();ax.set_title(title,fontsize=11);ax.set_xlabel('Outer iteration');ax.set_ylabel(ylabel);ax.grid(alpha=.24)
         if log:ax.set_yscale('log')
