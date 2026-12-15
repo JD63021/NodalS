@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install numpy scipy pyamg matplotlib meshio
+      - run: python -m pip install numpy scipy pyamg matplotlib meshio numba
       - name: Component and reference FEM tests
         run: |
           python generalized_cpu/test_named_mesh.py
