@@ -1,0 +1,53 @@
+name: Generalized OpenMP CPU regression
+on:
+  push:
+    branches: ['experimental/nodals-lite-generalized-cpu']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cpu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: turbulence/nodals_lite
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy scipy pyamg matplotlib meshio
+      - name: Component and reference FEM tests
+        run: |
+          python generalized_cpu/test_named_mesh.py
+          python generalized_cpu/test_patch_forces.py
+          python generalized_cpu/test_reference_stokes.py
+      - name: Build all native OpenMP libraries
+        run: bash BUILD_GENERALIZED_CPU.sh
+      - name: Guarded native sampler regression
+        run: python generalized_cpu/test_a7_guard.py generalized_cpu/build/liba7_adaptive_sampler.so
+      - name: Full nonlinear-path integration (small mesh, fixed 8 cycles)
+        run: |
+          python PREPARE_GENERALIZED_CPU_PIPE.py --nr 2 --nz 16 --threads 2
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path('cases/generalized_cpu_pipe50_re10000_nr2_nz16.case')
+          c=json.loads(p.read_text())
+          c.update(outer_maxiter=8,fixed_iterations=True,live_monitor=False,report_every=2,force_every=4,checkpoint_every=4,vtu_every=4)
+          p.write_text(json.dumps(c,indent=2))
+          PY
+          python RUN_GENERALIZED_CPU.py cases/generalized_cpu_pipe50_re10000_nr2_nz16.case --no-monitor
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import numpy as np
+          r=max(Path('results').glob('generalized_cpu_pipe50_re10000_nr2_nz16_*'))
+          d=json.loads((r/'result.json').read_text())
+          assert d['steps']==8 and len(d['quarter_moody_pct'])==4
+          assert len(d['wall_patches'])==4
+          with np.load(r/'checkpoint.npz') as c:
+              assert all(np.isfinite(c[k]).all() for k in ('u','p','k','tau','nut'))
+          print('Native full-path integration: eight cycles complete; not a converged Moody validation')
+          PY
