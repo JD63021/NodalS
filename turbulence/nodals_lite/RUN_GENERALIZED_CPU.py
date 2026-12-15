@@ -9,8 +9,9 @@ DEFAULT=ROOT/'cases/generalized_cpu_pipe50_re10000_nr4_nz64.case'
 def worker(path):
     import native
     from cpu_amg_m5 import periodic_cached_amg
-    from RUN_GENERALIZED_CPU_FLOW import run
     cfg=json.loads(path.read_text());threads=int(cfg['cpu_threads'])
+    if cfg.get('flow_model')=='laminar':from RUN_GENERALIZED_CPU_LAMINAR import run
+    else:from RUN_GENERALIZED_CPU_FLOW import run
     lib=ct.CDLL(str(LIB/'libsimple_cpu.so'))
     lib.nodals_m2_set_threads.argtypes=[ct.c_int];lib.nodals_m2_set_threads.restype=ct.c_int
     if lib.simple_is_cuda() or lib.nodals_m2_set_threads(threads)!=threads:raise RuntimeError('CPU thread setup failed')
@@ -24,7 +25,9 @@ def main():
     cfg=json.loads(a.case.read_text());threads=a.threads if a.threads is not None else int(cfg['cpu_threads'])
     if not 1<=threads<=256:raise ValueError('cpu_threads must be 1..256')
     if not cfg.get('boundaries'):raise ValueError('Named boundaries required')
-    for name,value in {'backend':'cpu','bf3_precision':'full32','wall_profile':'split','scalar_reconstruction':'direct','scalar_execution':'split','amg_backend':'legacy','amg_refresh':'cached'}.items():
+    required={'backend':'cpu','amg_backend':'legacy','amg_refresh':'cached'}
+    if cfg.get('flow_model')!='laminar':required.update(bf3_precision='full32',wall_profile='split',scalar_reconstruction='direct',scalar_execution='split')
+    for name,value in required.items():
         if cfg.get(name)!=value:raise ValueError(f'{name} must be {value!r}')
     for f in ('libsimple_cpu.so','librans_full32_wall_split_cpu.so','libdistance.so','libhostcsr.so'):
         if not (LIB/f).is_file():raise SystemExit('Missing '+str(LIB/f)+'; run BUILD_GENERALIZED_CPU.sh')
@@ -41,7 +44,8 @@ def main():
     if rc not in (0,3):raise SystemExit(rc)
     if not (out/'result.json').exists():raise RuntimeError('Missing nonlinear result')
     print('Completed:',out,'converged:',json.loads((out/'result.json').read_text())['converged'],flush=True)
-    subprocess.run([sys.executable,str(ROOT/'POST_GENERALIZED_CPU_PIPE.py'),'--run',str(out)],cwd=ROOT,check=True)
+    if cfg.get('pipe50_diagnostics',False) and cfg.get('flow_model')!='laminar':
+        subprocess.run([sys.executable,str(ROOT/'POST_GENERALIZED_CPU_PIPE.py'),'--run',str(out)],cwd=ROOT,check=True)
     sys.exit(rc)
 
 if __name__=='__main__':main()
