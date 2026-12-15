@@ -48,6 +48,6 @@ class AdaptiveSampler:
         ans={}
         for name,sel in [('all_physical',self.phys.astype(bool))]+[(name,(patch_ids==j)&self.phys.astype(bool)) for j,name in enumerate(names)]:
             if not sel.any():continue
-            d=diag[sel];a=wa[sel];modes=lambda col:{str(i):int(np.count_nonzero(d[:,col]==i)) for i in range(4)};area_modes=lambda col:{str(i):float(100*a[d[:,col]==i].sum()/a.sum()) for i in range(4)};q=lambda v:np.quantile(v,[0,.25,.5,.75,1]).tolist()
+            d=diag[sel];a=wa[sel];modes=lambda col:{str(i):int(np.count_nonzero(d[:,col]==i)) for i in range(5)};area_modes=lambda col:{str(i):float(100*a[d[:,col]==i].sum()/a.sum()) for i in range(5)};q=lambda v:np.quantile(v,[0,.25,.5,.75,1]).tolist()
             ans[name]=dict(faces=int(sel.sum()),spalding_modes=modes(0),tau_modes=modes(1),spalding_area_pct=area_modes(0),tau_area_pct=area_modes(1),spalding_low_yplus=q(d[:,5]),spalding_high_yplus=q(d[:,6]),tau_yplus=q(d[:,7]),centroid_yplus=q(d[:,8]),spalding_high_yplus_mean=float(np.average(d[:,6],weights=a)),tau_yplus_mean=float(np.average(d[:,7],weights=a)),spalding_inside_30_300_area_pct=float(100*a[(d[:,5]>=30)&(d[:,6]<=300)].sum()/a.sum()))
         return ans
