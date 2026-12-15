@@ -51,7 +51,7 @@ def draw(fig,axes,rows,run):
                 r['port_flow:'+name]=d['flow_m3_s']
             for name,d in row.get('wall_patches',{}).items():
                 for j,axis in enumerate('xyz'):
-                    r['patch_force:'+name+':'+axis]=d['reaction_plus_shear_N'][j]
+                    r['patch_force:'+name+':'+axis]=(d['reaction_plus_shear_N'] if 'reaction_plus_shear_N' in d else d['direct_plus_shear_N'])[j]
                 r['patch_shear:'+name]=d['mean_wall_shear_Pa']
             flat.append(r)
         rows=flat
@@ -59,7 +59,7 @@ def draw(fig,axes,rows,run):
             ('Port pressures','Pressure [Pa]',False,[('port_pressure:'+p,p) for p in ports]),
             ('Port flow rates (outward positive)','Flow [m³/s]',False,[('port_flow:'+p,p) for p in ports]),
             ('Wall shear by patch','Mean wall shear [Pa]',False,[('patch_shear:'+p,p) for p in patches]),
-            ('Wall forces (reaction + shear)','Force [N]',False,[('patch_force:'+p+':'+a,p+' F'+a) for p in patches for a in 'xyz']),
+            ('Wall forces (fluid on wall)','Force [N]',False,[('patch_force:'+p+':'+a,p+' F'+a) for p in patches for a in 'xyz']),
         ]
     for ax,(title,ylabel,log,curves) in zip(axes,specs):
         ax.clear();ax.set_title(title,fontsize=11);ax.set_xlabel('Outer iteration');ax.set_ylabel(ylabel);ax.grid(alpha=.24)
