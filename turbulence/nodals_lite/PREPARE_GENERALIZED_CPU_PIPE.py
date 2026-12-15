@@ -93,7 +93,7 @@ def main():
         amg_backend='legacy',amg_refresh='cached',amg_rebuild_every=10,amg_smoother='l1jacobi',amg_l1_omega=1.,schur_approximation='block_A',direct_schur=True,nodal_block_backend='native',
         pressure_cache_p1=True,pressure_cache_p2=True,g4b_backend='host',g4c_schur=False,g4c2=False,g4d1=False,
         relaxation=.7,flow_relaxation=.7,momentum_sweeps=10,momentum_damping=.6,pressure_relaxation=.3,pressure_rtol=1e-3,pressure_maxiter=300,
-        simple_rtol=.01,simple_maxiter=1,simple_normalization='local',scalar_rtol=.01,scalar_maxiter=150,
+        simple_rtol=.01,simple_maxiter=1,simple_normalization='global',scalar_rtol=.01,scalar_maxiter=150,
         outer_maxiter=1200,outer_rtol=1e-5,global_rtol=.01,fixed_iterations=False,fixed_run_outputs=True,pipe50_diagnostics=True,
         report_every=10,force_every=20,checkpoint_every=100,archive_checkpoints=False,vtu_every=100,live_monitor=True)
     case.parent.mkdir(parents=True,exist_ok=True);case.write_text(json.dumps(cfg,indent=2)+'\n')
