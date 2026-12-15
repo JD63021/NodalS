@@ -34,6 +34,8 @@ def run(cfg):
     def residual(b,f,U,P):
         A,B,D,G,C=b;return float(np.linalg.norm((f-A@U-G@P)[uf])),float(np.linalg.norm(D@U-C@P))
     history=[];base=None;converged=False;start=time.perf_counter();blocks,rhs=assemble(u)
+    from pressure_audit import check_pressure_shift
+    check_pressure_shift(blocks,uf,g['ports'],cfg,out)
     for step in range(1,int(cfg['outer_maxiter'])+1):
         t=time.perf_counter();rm,rc=residual(blocks,rhs,u,p)
         if base is None:
@@ -62,8 +64,8 @@ def run(cfg):
         if max(row['nonlinear_mom'],row['nonlinear_cont'])>cfg.get('divergence_residual_limit',1e4):break
         if conv and not cfg.get('fixed_iterations',False):converged=True;break
     np.savez(out/'checkpoint.tmp.npz',X=X,E=E,u=u.reshape(3,n).T,p=p,nut=zero,it=step);(out/'checkpoint.tmp.npz').replace(out/'checkpoint.npz')
-    from vtu_output import write_vtu
-    write_vtu(out/'vtu'/f'flow_{step:06d}.vtu',X,E,u.reshape(3,n).T,p,zero,zero,zero,np.empty(0,int),np.empty(0,int),np.empty((0,3)),False)
+    from laminar_vtu import write_vtu
+    write_vtu(out/'vtu'/f'flow_{step:06d}.vtu',X,E,u.reshape(3,n).T,p,rho)
     result=dict(history[-1],converged=converged,steps=step,nodes=n,tets=len(E),seconds=time.perf_counter()-start)
     atomic(out/'result.json',result)
     return 0 if converged else 3
