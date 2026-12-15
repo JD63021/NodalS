@@ -94,14 +94,19 @@ def run(cfg):
     sampler=CachedSampler(cfg,X,E,wf,we,wo,phys,mask,native,m) if cfg['wall_sampling']=='adaptive' else None
     patch_forces=PatchForces(X,E,wf,patch_ids,patch_names,cfg)
     latest_states=latest_sampling=None
+    pressure_audited=False
     def wall_values(ws):
         w=ws[windex] if ws.ndim==2 else ws[we,wo];om=w[turb,7];num=np.bincount(wf[turb].ravel(),weights=np.repeat(wa[turb]*np.log(np.maximum(om,1e-8))/3,3),minlength=n);tb=tau.copy();tb[wall]=np.exp(-num[wall]/wden[wall]);tb[inlet]=tbc[inlet];return w,tb
     def assemble(commit=False):
-        nonlocal latest_states,latest_sampling
+        nonlocal latest_states,latest_sampling,pressure_audited
         if sampler is not None:
             latest_states,latest_sampling=sampler.compute(x[:3*n].reshape(3,n).T,k,commit=commit)
         blocks,rhs,ws=native.flow(x[:3*n],nut,k,reduce=(uf,bc),pressure=x[3*n:])
         rhs+=outlet_load
+        if not pressure_audited:
+            from pressure_audit import check_pressure_shift
+            check_pressure_shift(blocks,uf,ports,cfg,out)
+            pressure_audited=True
         states,_=wall_values(ws)
         if sampler is not None:
             if not np.allclose(states,latest_states,rtol=1e-12,atol=1e-13):raise RuntimeError('CPU uploaded wall state parity failed')
@@ -119,17 +124,17 @@ def run(cfg):
         v,it,rel=native.bic(M,rhs,old[free],cfg['scalar_rtol'],cfg['scalar_maxiter']);y=bcv.copy();y[free]=v;return y,it,rel
     def diagnostics(ws):
         w,_=wall_values(ws);uv=x[:3*n].reshape(3,n).T;pv=x[3*n:];vn=np.einsum('fja,fa->fj',uv[wf],wn);alpha=-20/27*vn.sum(1) if bf else np.zeros(len(wf));mean=vn.mean(1)+.45*alpha
-        d=dict(yp=float(np.average(w[:,4]*wy/nu,weights=wa)),max_face_mean=float(np.max(abs(mean))),wall_peak_3point=float(max(np.max(abs(vn@np.roll([2/3,1/6,1/6],j)+27*(2/3)*(1/6)**2*alpha)) for j in range(3))))
+        d=dict(yp=float(np.average(latest_sampling[phys,8],weights=wa[phys])),max_face_mean=float(np.max(abs(mean))),wall_peak_3point=float(max(np.max(abs(vn@np.roll([2/3,1/6,1/6],j)+27*(2/3)*(1/6)**2*alpha)) for j in range(3))))
         for name,tag in [('inlet',1),('outlet',2)]:
             f=faces[tags==tag];a,norm=facegeo(X,f);delta=X[f].mean(1)-X[E[owner[tags==tag]]].mean(1);norm*=np.sign(np.einsum('ij,ij->i',norm,delta))[:,None];d[name+'_flux']=float(np.sum(a*np.einsum('ij,ij->i',uv[f].mean(1),norm)));d[name+'_pressure']=float(np.average(pv[f].mean(1),weights=a))
         d['dp']=d['inlet_pressure']-d['outlet_pressure'];d['outlet_flux_error_pct']=100*(d['outlet_flux']/(-d['inlet_flux'])-1)
-        d['wall_model_shear_kinematic']=float(np.average(w[:,4]**2,weights=wa));ia=facegeo(X,faces[tags==1])[0].sum();ub=-d['inlet_flux']/ia;d['wall_model_cf']=2*d['wall_model_shear_kinematic']/ub**2
+        d['wall_model_shear_kinematic']=float(np.average(w[phys,4]**2,weights=wa[phys]));ia=facegeo(X,faces[tags==1])[0].sum();ub=-d['inlet_flux']/ia;d['wall_model_cf']=2*d['wall_model_shear_kinematic']/ub**2
         if 'section_nodes' in m:
             ids=m['section_nodes'];tri=m['section_tri'];area=m['section_area'];s=m['section_s'];axis=m['axis'];D=float(m['diameter']);U=-d['inlet_flux']/area.sum();p=np.sum(pv[ids][:,tri].mean(2)*area,axis=1)/area.sum();q=np.sum((uv@axis)[ids][:,tri].mean(2)*area,axis=1)/area.sum();sel=(s>=.4*s[-1])&(s<=.8*s[-1]);fp=2*D*(-np.polyfit(s[sel],p[sel],1)[0])/U**2;fw=8*np.sum(wa*w[:,5]*(w[:,:3]@axis))/wa.sum()/U**2;Re=U*D/nu;moody=.02
             for _ in range(50):moody=1/(-2*np.log10(2.51/(Re*np.sqrt(moody))))**2
             d.update(f_wall=float(fw),f_pressure=float(fp),moody=float(moody),Re=float(Re),whole_moody_pct=float(100*(2*D*d['dp']/(s[-1]*U**2*moody)-1)),section_flux_error_pct=float(100*np.max(abs(q/U-1))),quarter_moody_pct=(100*(2*D*(-np.diff(np.interp(np.linspace(0,s[-1],5),s,p)))/(s[-1]/4)/U**2/moody-1)).tolist(),pmean=p.tolist(),bulk=q.tolist())
             if cfg.get('pipe50_diagnostics',False):
-                zface=(X[wf].mean(1)@axis)-(X[ids[0]].mean(0)@axis);quarter=np.minimum(3,np.maximum(0,np.floor(4*zface/s[-1]).astype(int)));shear=w[:,5]*(w[:,:3]@axis);fq=8*np.bincount(quarter,weights=wa*shear,minlength=4)/np.bincount(quarter,weights=wa,minlength=4)/U**2;d.update(quarter_wall_moody_pct=(100*(fq/moody-1)).tolist(),yplus_min=float(np.min(w[:,4]*wy/nu)),yplus_max=float(np.max(w[:,4]*wy/nu)),wall_friction_error_pct=float(100*(fw/moody-1)),developed_moody_pct=float(100*(fp/moody-1)))
+                zface=(X[wf].mean(1)@axis)-(X[ids[0]].mean(0)@axis);quarter=np.minimum(3,np.maximum(0,np.floor(4*zface/s[-1]).astype(int)));shear=w[:,5]*(w[:,:3]@axis);fq=8*np.bincount(quarter,weights=wa*shear,minlength=4)/np.bincount(quarter,weights=wa,minlength=4)/U**2;d.update(quarter_wall_moody_pct=(100*(fq/moody-1)).tolist(),yplus_min=float(np.min(latest_sampling[phys,8])),yplus_max=float(np.max(latest_sampling[phys,8])),wall_friction_error_pct=float(100*(fw/moody-1)),developed_moody_pct=float(100*(fp/moody-1)))
         d['ports']=ports.diagnostics(uv,pv,cfg.get('density',1.))
         d['adaptive_sampling']=sampler.report(latest_sampling,patch_ids,patch_names,wa) if sampler is not None else {}
         d.update(state_audit(w,phys,wa,wn,mean,patch_ids,patch_names))
@@ -159,7 +164,9 @@ def run(cfg):
     cycle_timings=[]
     def save_checkpoint(step):
         fields=dict(X=X,E=E,u=x[:3*n].reshape(3,n).T,p=x[3*n:],k=k,tau=tau,nut=nut,it=source_iteration+step,source_iteration=source_iteration,residual_base=np.asarray(base),formulation_settings=json.dumps(formulation_settings(cfg)),physical_settings=json.dumps({key:cfg.get(key) for key in ("nu","inlet_speed","inlet_k","inlet_tau","bf3","graddiv","supg","pspg")}))
-        fields['adaptive_wall_states']=latest_states;fields['adaptive_sampling']=latest_sampling
+        if sampler is not None:
+            cp_states,cp_sampling=sampler.compute(x[:3*n].reshape(3,n).T,k,commit=False,upload=False)
+            fields['adaptive_wall_states']=cp_states[sampler.mesh_order];fields['adaptive_sampling']=cp_sampling[sampler.mesh_order]
         np.savez(out/'checkpoint.tmp.npz',**fields);(out/'checkpoint.tmp.npz').replace(out/'checkpoint.npz')
         if cfg.get('archive_checkpoints',False):
             d=out/'checkpoints';d.mkdir(exist_ok=True);tmp=d/'checkpoint.tmp.npz';np.savez(tmp,**fields);tmp.replace(d/f'it_{source_iteration+step:06d}.npz')
@@ -180,7 +187,12 @@ def run(cfg):
                 rm,rc=residual(blocks,rhs);ref=np.array([np.linalg.norm(rm),np.linalg.norm(rc)]);err=np.max(abs(ref-native.g4c2_norms)/np.maximum(ref,1e-14));print('G4C2_FROZEN_NORM_AUDIT',err,flush=True)
                 if err>1e-9:raise RuntimeError('G4C2 frozen residual norm mismatch')
         else:rm,rc=residual(blocks,rhs);local=(max(np.linalg.norm(rm),1e-14),max(np.linalg.norm(rc),1e-14))
-        base=local if base is None else base;scales=local if cfg['simple_normalization']=='local' else base
+        if base is None:
+            A,B,D,G,C=blocks;us=max(float(np.linalg.norm(bc.reshape(3,n).T,axis=1).max()),1e-12)
+            scale_u=np.full(3*n,us)
+            base=(max(local[0],1e-3*float(np.linalg.norm((abs(A)@scale_u)[uf]))),max(local[1],1e-3*float(np.linalg.norm(abs(D)@scale_u))))
+            print('NONLINEAR_RESIDUAL_SCALE',base,flush=True)
+        scales=local if cfg['simple_normalization']=='local' else base
         uv,pv,h=native.simple(blocks,rhs,bc,uf,x[:3*n],x[3*n:],cfg,scales);y=np.r_[bc.copy(),pv];y[uf]=uv;change=float(np.linalg.norm(y-x)/max(np.linalg.norm(y),1e-30));x+=cfg.get('flow_relaxation',ur)*(y-x)
         if host_lean:
             del blocks,rhs,ws,rm,rc,w,uv,pv,y
@@ -216,6 +228,7 @@ def run(cfg):
     native.host_sample("pre_output");loop_seconds=time.perf_counter()-loopstart;d=dict(backend=cfg['backend'],mode=mode,tets=ne,nodes=n,steps=step,converged=converged,fixed_iterations=fixed,total_simple=sum(r['simple_iterations'] for r in history),total_pcg=sum(r['pcg'] for r in history),inner_misses=sum(r['simple_miss'] for r in history),pressure_misses=sum(r['pressure_misses'] for r in history),scalar_misses=sum(r['scalar_misses'] for r in history),negative_candidates=sum(r['negative_k']+r['negative_tau'] for r in history),amg_levels=native.pmis_levels if native.pmis_active else [a.shape[0] for a in native.amg.A],amg_backend=cfg.get("amg_backend","legacy"),amg_smoother=cfg.get("amg_smoother","legacy"),pmis_retained_bytes=native.pmis_retained,pmis_complexity=native.pmis_complexity,final_mom_rtol=row['nonlinear_mom'],final_cont_rtol=row['nonlinear_cont'],mesh_seconds=mesh_seconds,wall_distance_seconds=distance_seconds,pattern_seconds=pattern_seconds,loop_seconds=loop_seconds,initial_nut_seconds=initial_nut_seconds,seconds=time.perf_counter()-start,timing=native.stats,cycle_timings=cycle_timings,optimized_quadrature=optimized,amg_refresh=native.amg_refresh,peak_native_buffer_bytes=native.peak,retained_flow_bytes=native.retained_flow,compact_segregated=compact,persistent_flow=native.persistent,fast_interior=native.fast_interior,compact_walls=native.advanced,phase_peak_bytes=native.phase_peak,host_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,**wall_info,**last_diag)
     d.update(source_iteration=source_iteration,bf3_lowrank=cfg.get('bf3_lowrank',False),g4d1=cfg.get("g4d1",False),audit_g4d1=cfg.get("audit_g4d1",False),scalar_rtol=cfg["scalar_rtol"],scalar_maxiter=cfg["scalar_maxiter"],g4c2=cfg.get("g4c2",False),g4c_schur=cfg.get("g4c_schur",False),audit_g4c=cfg.get("audit_g4c",False),g4b_backend=cfg.get("g4b_backend","host"),audit_g4b=cfg.get("audit_g4b",False),nodal_block_backend=cfg.get('nodal_block_backend','host'),audit_nodal_blocks=cfg.get('audit_nodal_blocks',False),host_threads_actual=native.host_ops.actual if native.host_ops else 0,host_lean=host_lean,host_setup_samples=host_setup,host_phase_samples=native.host_samples)
     d['pressure_cache_bytes']=getattr(native,'pressure_cache_bytes',0)
+    d['wall_patches']=history[-1].get('wall_patches',{})
     save_checkpoint(step);
     if cfg.get('vtu_every',0)>0 and step%cfg['vtu_every']!=0:save_vtu(step)
     (out/'result.json').write_text(json.dumps(d,indent=2));print(json.dumps(d,indent=2));return 0 if fixed or converged else 3
