@@ -21,8 +21,8 @@ def read_history(run):
         return rows if isinstance(rows,list) else []
     except (OSError,ValueError):return []
 
-def create_plot(plt):
-    fig,axes=plt.subplots(2,5,figsize=(19,8.2),layout='constrained')
+def create_plot(plt,named=False):
+    fig,axes=plt.subplots(3,4,figsize=(18,11),layout='constrained') if named else plt.subplots(2,5,figsize=(19,8.2),layout='constrained')
     fig.canvas.manager.set_window_title('NodalS | serial AMG10 live convergence')
     return fig,axes.ravel()
 
@@ -42,7 +42,7 @@ def draw(fig,axes,rows,run):
     # New named-patch histories use dynamic series; legacy Ahmed plots remain intact.
     ports=sorted({name for r in rows for name in r.get('ports',{})})
     patches=sorted({name for r in rows for name in r.get('wall_patches',{})})
-    if ports or patches:
+    if len(axes)==12:
         flat=[]
         for row in rows:
             r=dict(row)
@@ -55,12 +55,12 @@ def draw(fig,axes,rows,run):
                 r['patch_shear:'+name]=d['mean_wall_shear_Pa']
             flat.append(r)
         rows=flat
-        if ports:
-            specs[8]=('Port pressures','Pressure [Pa]',False,[('port_pressure:'+p,p) for p in ports])
-            specs[9]=('Port flow rates (outward positive)','Flow [m³/s]',False,[('port_flow:'+p,p) for p in ports])
-        if patches:
-            specs[4]=('Wall shear by patch','Mean wall shear [Pa]',False,[('patch_shear:'+p,p) for p in patches])
-            specs[7]=('Wall forces (reaction + shear)','Force [N]',False,[('patch_force:'+p+':'+a,p+' F'+a) for p in patches for a in 'xyz'])
+        specs[8:]=[
+            ('Port pressures','Pressure [Pa]',False,[('port_pressure:'+p,p) for p in ports]),
+            ('Port flow rates (outward positive)','Flow [m³/s]',False,[('port_flow:'+p,p) for p in ports]),
+            ('Wall shear by patch','Mean wall shear [Pa]',False,[('patch_shear:'+p,p) for p in patches]),
+            ('Wall forces (reaction + shear)','Force [N]',False,[('patch_force:'+p+':'+a,p+' F'+a) for p in patches for a in 'xyz']),
+        ]
     for ax,(title,ylabel,log,curves) in zip(axes,specs):
         ax.clear();ax.set_title(title,fontsize=11);ax.set_xlabel('Outer iteration');ax.set_ylabel(ylabel);ax.grid(alpha=.24)
         if log:ax.set_yscale('log')
@@ -100,7 +100,8 @@ def main():
     import matplotlib
     if a.snapshot:matplotlib.use('Agg')
     import matplotlib.pyplot as plt
-    fig,axes=create_plot(plt)
+    named='boundaries' in json.loads((run/'case.json').read_text()) if (run/'case.json').is_file() else False
+    fig,axes=create_plot(plt,named)
     draw(fig,axes,read_history(run),run)
     if a.snapshot:
         a.snapshot.parent.mkdir(parents=True,exist_ok=True);fig.savefig(a.snapshot,dpi=150);print(a.snapshot);return
