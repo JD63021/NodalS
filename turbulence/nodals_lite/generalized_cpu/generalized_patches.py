@@ -101,14 +101,14 @@ class Ports:
             v[nodes], kb[nodes], sb[nodes], seen[nodes] = u, ki, si, True
         return v, kb, sb
 
-    def pressure_rhs(self, rho):
+    def pressure_rhs(self, rho, unit=False):
         """Natural total traction -p_out*n; kinematic units; component-major DOFs."""
         if not np.isfinite(rho) or rho <= 0:
             raise ValueError('Density must be positive')
         rhs = np.zeros_like(self.X)
         for name in self.outlets:
             f, a, n = self.groups[name]
-            p = float(self.cfg.get('boundaries', {}).get(name, {}).get('pressure_Pa', 0.))/rho
+            p = 1. if unit else float(self.cfg.get('boundaries', {}).get(name, {}).get('pressure_Pa', 0.))/rho
             np.add.at(rhs, f.ravel(), np.repeat((-p*a/3)[:,None]*n, 3, axis=0))
         return rhs.T.ravel()
 
