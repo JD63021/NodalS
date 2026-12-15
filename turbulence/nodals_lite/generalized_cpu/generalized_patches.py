@@ -22,6 +22,7 @@ class Ports:
         self.outlets = {}
         self.walls = {}
         self.general = 'boundaries' in cfg
+        self.laminar = cfg.get('flow_model') == 'laminar'
         mapping = cfg.get('boundaries', {})
         if not isinstance(mapping, dict):
             raise ValueError('boundaries must be an object')
@@ -30,7 +31,12 @@ class Ports:
         kinds = {'velocity_inlet': (1, 'inlet_patch_', self.inlets),
                  'pressure_outlet': (2, 'outlet_patch_', self.outlets),
                  'wall_function': (0, 'patch_', self.walls),
-                 'slip': (0, 'patch_', self.walls)}
+                 'slip': (0, 'patch_', self.walls),
+                 'no_slip': (0, 'patch_', self.walls)}
+        if self.laminar:
+            kinds.pop('wall_function');kinds.pop('slip')
+        else:
+            kinds.pop('no_slip')
         index = {tuple(f): i for i, f in enumerate(np.sort(faces, axis=1))}
         used = set()
         if self.general:
@@ -84,7 +90,7 @@ class Ports:
             bc = self.cfg['boundaries'][name]
             nodes = np.unique(self.groups[name][0])
             u = np.asarray(bc['velocity'], dtype=float)
-            ki, om = float(bc['k']), float(bc['omega'])
+            ki, om = (1., 1.) if self.laminar else (float(bc['k']), float(bc['omega']))
             if u.shape != (3,) or not np.isfinite(u).all() or not np.isfinite([ki, om]).all() or min(ki, om) <= 0:
                 raise ValueError('Invalid inlet velocity/k/omega: ' + name)
             si = om if direct_omega else 1./om
