@@ -1,0 +1,31 @@
+{
+  "flow_case": "cases/spherex_T10A.case",
+  "output": "results/spherex_T10B_advective",
+  "hot": {
+    "inlet_temperature_K": 400.0,
+    "cp": 1000.0,
+    "Pr": 1.0,
+    "Prt": 0.85
+  },
+  "cold": {
+    "inlet_temperature_K": 300.0,
+    "cp": 1000.0,
+    "Pr": 1.0,
+    "Prt": 0.85
+  },
+  "solid_conductivity_W_mK": 15.0,
+  "thermal_gpu": "0",
+  "thermal_backend": "gpu",
+  "supg": 1.0,
+  "kappa": 0.41,
+  "E_log": 9.8,
+  "preconditioner": "mcgs",
+  "gs_sweeps": 1,
+  "linear_rtol": 0.1,
+  "linear_maxiter": 400,
+  "thermal_updates": 40,
+  "outer_thermal_rtol": 1e-07,
+  "energy_accept_pct": 0.5,
+  "save_vtu": true,
+  "thermal_convection_form": "advective"
+}
