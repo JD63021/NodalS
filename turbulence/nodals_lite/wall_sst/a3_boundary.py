@@ -32,7 +32,7 @@ def state_audit(w,phys,wa,wn,mean,ids,names):
     if err>1e-10*max(1.,float(np.max(abs(w[:,3])))):raise RuntimeError('Integrated BF3 mean defect '+str(err))
     shear=w[:,5,None]*w[:,:3];d={'a3_slip_state_max':slip,'a3_face_mean_max':err,'a3_physical_beta_min':float(w[phys,5].min()),'a3_patches':{}}
     for i,name in enumerate(names):
-        sel=ids==i;d['a3_patches'][name]={'faces':int(sel.sum()),'area':float(wa[sel].sum()),'native_shear_kinematic_integral':np.sum(wa[sel,None]*shear[sel],axis=0).tolist(),'max_beta':float(w[sel,5].max())}
+        sel=ids==i;d['a3_patches'][name]={'faces':int(sel.sum()),'area':float(wa[sel].sum()),'native_shear_kinematic_integral':np.sum(wa[sel,None]*shear[sel],axis=0).tolist(),'max_beta':float(w[sel,5].max()) if sel.any() else 0.0}
     return d
 
 def audit_distance(X,E,mask,dist,off,optimized,H):

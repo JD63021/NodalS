@@ -1,0 +1,15 @@
+# T7: steady monolithic turbulent conjugate heat transfer
+
+Requires the installed T1, T3, T4, T5 and T6 kits. No flow source or CUDA changes.
+Run from turbulence/nodals_lite: `bash RUN_CHT_T7.sh cases/thermal_T7_cht.case`.
+Post: `python POST_CHT_T7.py cases/thermal_T7_cht.case [--plot]`.
+
+Uses an explicitly selected centroid SST checkpoint. The original T3 k-tau case at Re=44001 is the default. The flow stopping flag was false, but the user verified stable physical diagnostics. No velocity solve is performed. The shell generator is restricted to the structured z-axis pipe supported by T6.
+
+Solid shell: thickness 10 mm, four radial cells, nominal stainless conductivity 15 W/(m K), source 10000 W/m^3, insulated outer wall and ends. Uniform inlet temperature 300 K; natural fluid outlet diffusion condition. All solid DOFs free in the physical case. The coincident fluid and solid interface nodes have distinct thermal DOFs. The physical wall temperature is the solid face average, not the raw fluid wall nodal value.
+
+With F and S denoting fluid and solid face-average extraction operators and C the fluid tetrahedral centroid extraction, interface matrix K = (S-F)^T diag(area*h) (S-C). Here h = rho cp u_tau / Tplus from Jayatilleke. The fluid face load is +F^T(area*q), solid load -S^T(area*q), q = h(S-C)T. This is a nonsymmetric centroid resistance model, not a contact resistance between two physical wall temperatures. The same q is applied to both regions. A constant field produces no interface load. The global matrix is in W/K and the solution is computed relative to inlet temperature. CPU sparse LU only.
+
+T7A: fix every solid DOF to 310 K and disable heat generation; the fluid block must reproduce an independent T4 calculation, including heat flux. This is an algebraic limit test, not a physical solid conduction benchmark. T7B: free solid DOFs, volumetric generation. Compare summed interface load, regional residuals, outlet enthalpy rise, inlet reaction, and solid direct gradient recovery. The global/region energy and replay checks determine PASS. CHF DNS Nu=116.6 is a comparison only; CHT flux is not exactly uniform. Nu comparison target is reported separately. The VTU has distinct coincident interface nodes, material IDs, molecular fluid conductivity and solid conductivity. NPZ includes interface flux and physical solid-face and fluid-centroid temperatures.
+
+Local synthetic test: 69120 fluid tets, 92160 solid tets, 33129 DOFs. Prescribed normalized power-law velocity, synthetic mixing-length eddy viscosity, uniform friction velocity from f=0.020167. This is NOT a validation with SST. Synthetic case has zero BF3 correction (axial velocity); actual checkpoint exercises BF3. Heat generated 137.713643 W; same interface heat to roundoff. T4 relative temperature/flux parity ~1e-15. Nu 123.746, global energy error ~1.7e-11%, raw solid gradient interface heat 119.035 W (-13.56%). Direct gradient error is retained but not a pass criterion. Production checkpoint not available locally. No independent exact turbulent CHT solution is claimed.

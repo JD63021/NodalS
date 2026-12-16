@@ -1,0 +1,33 @@
+{
+  "flow_prefix": "results/t3_pipe50_ktau",
+  "flow_run": "results/t3_pipe50_ktau_20261214_120150_141719",
+  "output": "results/thermal_T7_cht",
+  "Pr": 1.0,
+  "Prt": 0.85,
+  "cp": 1000.0,
+  "inlet_temperature": 300.0,
+  "supg": 1.0,
+  "bf3_advection": true,
+  "thermal_wall_model": "jayatilleke_centroid",
+  "kappa": 0.41,
+  "E_log": 9.8,
+  "linear_solver": "direct_lu",
+  "linear_rtol": 1e-10,
+  "linear_maxiter": 3000,
+  "reference_Re": 44001,
+  "reference_Pr": 1.0,
+  "reference_Nu": 116.6,
+  "write_vtu": true,
+  "solid_thickness_m": 0.01,
+  "solid_radial_cells": 4,
+  "heat_generation_W_m3": 10000.0,
+  "solid_material": {
+    "name": "stainless_nominal",
+    "conductivity_W_mK": 15.0,
+    "density_kg_m3": 8000.0,
+    "cp_J_kgK": 500.0
+  },
+  "limit_wall_temperature": 310.0,
+  "Nu_accept_pct": 10.0,
+  "save_vtu": true
+}

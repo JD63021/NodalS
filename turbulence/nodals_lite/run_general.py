@@ -10,6 +10,9 @@ def facegeo(X,F):
     a,b,c=X[F].transpose(1,0,2);cr=np.cross(b-a,c-a);norm=np.linalg.norm(cr,axis=1);return norm/2,cr/norm[:,None]
 
 def run(cfg):
+    if cfg.get('flow_model') == 'laminar':
+        from run_laminar import run as run_laminar
+        return run_laminar(cfg)
     # Explicit new SST options use an isolated native ABI; old centroid cases retain the published route.
     if cfg.get('wall_sampling') == 'adaptive' or cfg.get('turbulence_model') in ('ktau_sst','komega_sst'):
         import subprocess

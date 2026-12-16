@@ -1,0 +1,32 @@
+{
+  "output": "results/thermal_T6_cht",
+  "analytic_levels": [
+    1,
+    2
+  ],
+  "run_physical": true,
+  "flow_run": "results/laminar_L03_fast_69k_20261214_113419_347279",
+  "diameter": 0.0889,
+  "length_d": 50,
+  "bulk_velocity": 0.03286242969628795,
+  "nu": 1.460735e-05,
+  "fluid_density": 1.0,
+  "fluid_cp": 1000.0,
+  "Pr": 1.0,
+  "inlet_temperature": 300.0,
+  "solid_material": {
+    "name": "stainless_nominal",
+    "conductivity_W_mK": 15.0,
+    "density_kg_m3": 8000.0,
+    "cp_J_kgK": 500.0
+  },
+  "solid_thickness_m": 0.01,
+  "solid_radial_cells": 2,
+  "heat_generation_W_m3": 100.0,
+  "supg": 1.0,
+  "Nu_accept_pct": 10.0,
+  "save_vtu": true,
+  "analytic_coarse_rms_accept_K": 0.3,
+  "analytic_fine_rms_accept_K": 0.1,
+  "analytic_min_order": 1.7
+}
