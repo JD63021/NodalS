@@ -47,6 +47,7 @@ def prepare(cfg,casefile):
         output=BUILD/('audit_wall_mode_'+name)
         if compile_if_changed(output,[cxx,'-std=c++17','-O2','-I'+str(ROOT),str(audit_source)], [audit_source,* (ROOT/header).glob('*.hpp')]):subprocess.run([str(output)],check=True)
     arm='full32_direct' if cfg['scalar_reconstruction']=='direct' else 'full32'
+    if cfg.get('wall_profile','fused')=='split':arm='full32_wall_split'
     os.environ['NODALS_BF3_MOMENTS']=arm
     if cfg['turbulence_model']=='komega_sst':
         from a9_native_build import build

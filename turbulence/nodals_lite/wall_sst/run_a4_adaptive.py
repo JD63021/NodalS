@@ -1,3 +1,4 @@
+from perf6_schedule import Schedule,due
 import os, argparse,ctypes as ct,json,time,pathlib,sys,resource
 import numpy as np
 from native_a4_adaptive import Native,ElementParams,arr,ptr,P,ROOT
@@ -9,6 +10,13 @@ def facegeo(X,F):
     a,b,c=X[F].transpose(1,0,2);cr=np.cross(b-a,c-a);norm=np.linalg.norm(cr,axis=1);return norm/2,cr/norm[:,None]
 
 def run(cfg):
+    switches=[cfg.get(k,False) for k in ('fp32_bulk_momentum', 'fp32_bulk_scalar', 'fp32_bulk_nut')]
+    if any(type(b)!=bool for b in switches):raise ValueError('Use JSON booleans for PERF10 switches')
+    mask10=sum(int(b)<<j for j,b in enumerate(switches))
+    os.environ['NODALS_P10']=str(mask10)
+    if mask10 or cfg.get('perf10_pair_s'):
+        os.environ.update(NODALS_P8='ABCD',NODALS_P9='4',NODALS_S9='1',NODALS_PROBE9='0')
+    print('PERF10 mask',mask10,flush=True)
     laminar=cfg.get('turbulence_model','sst')=='laminar'
     if cfg.get('turbulence_model','sst') not in ('laminar','sst','ktau_sst'):raise ValueError('turbulence_model must be laminar or sst')
     if laminar and (not cfg.get('bf3') or cfg.get('g4c2') or cfg.get('g4d1')):raise ValueError('A2 uses BF3 and standard host reduction')
@@ -20,7 +28,7 @@ def run(cfg):
     if scalar_variant not in ("baseline","direct"):raise ValueError("scalar_reconstruction must be baseline or direct")
     if scalar_variant=="direct":
         if precision!="full32":raise ValueError("direct scalar experiment uses full32 momentum in both arms")
-        os.environ["NODALS_BF3_MOMENTS"]="full32_direct"
+        os.environ["NODALS_BF3_MOMENTS"]="full32_wall_split" if cfg.get("wall_profile","fused")=="split" else "full32_direct"
     host_lean=cfg.get("host_lean",True);host_setup={}
     start=time.perf_counter();t=start;m=np.load(cfg['mesh']);X=arr(m['X']);E=arr(m['E'],np.int32).copy();n=len(X);ne=len(E);nu=cfg['nu'];mode=cfg['momentum_mode'];ur=cfg['relaxation'];steps=cfg['outer_maxiter'];fixed=cfg.get('fixed_iterations',False);otol=cfg['outer_rtol'];gtol=cfg.get('global_rtol');bf=cfg['bf3'];optimized=cfg.get("optimized_quadrature",False);compact=cfg.get('compact_segregated',False);
     if cfg.get('fast_interior',0) in (2,3) and optimized is not True:raise ValueError('M6F integrated moments require optimized_quadrature=true (four-point stabilization)')
@@ -65,12 +73,13 @@ def run(cfg):
     host_setup["distance"]=sample()
     from a4_adaptive import ensure_native_variant
     ensure_native_variant(cfg["backend"])
-    native=Native(X,E,mask,ElementParams(nu,cfg['graddiv'],cfg['supg'],cfg['pspg'],int(bf)),cfg['backend'],dist,optimized,cfg.get('amg_refresh','cached'),cfg.get('persistent_flow',False),compact,cfg.get('fast_interior',False),cfg.get('compact_walls',False),dist_offsets=dist_offsets,host_lean=host_lean,host_threads=cfg.get("host_threads",16) if cfg.get("host_parallel",True) else 0,g4b_backend=cfg.get("g4b_backend","host"),audit_g4b=cfg.get("audit_g4b",False),g4c2=cfg.get("g4c2",False),g4c2_audit=cfg.get("audit_g4c",False) or cfg.get("audit_nodal_blocks",False),nut_projection=cfg.get("nut_projection","baseline"));windex=np.searchsorted(native.wall_keys,4*we+wo);assert np.array_equal(native.wall_keys[windex],4*we+wo);pattern_seconds=time.perf_counter()-t
+    native=Native(X,E,mask,ElementParams(nu,cfg['graddiv'],cfg['supg'],cfg['pspg'],int(bf)),cfg['backend'],dist,optimized,cfg.get('amg_refresh','cached'),cfg.get('persistent_flow',False),compact,cfg.get('fast_interior',False),cfg.get('compact_walls',False),dist_offsets=dist_offsets,host_lean=host_lean,host_threads=cfg.get("host_threads",16) if cfg.get("host_parallel",True) else 0,g4b_backend=cfg.get("g4b_backend","host"),audit_g4b=cfg.get("audit_g4b",False),g4c2=cfg.get("g4c2",False),g4c2_audit=cfg.get("audit_g4c",False) or cfg.get("audit_nodal_blocks",False),nut_projection=cfg.get("nut_projection","baseline"),scalar_execution=cfg.get("scalar_execution","mixed"));native.configure_perf3(cfg);native.configure_perf4(cfg);native.configure_perf5(cfg);windex=np.searchsorted(native.wall_keys,4*we+wo);assert np.array_equal(native.wall_keys[windex],4*we+wo);pattern_seconds=time.perf_counter()-t
     def wall_values(ws):
         w=ws[windex] if ws.ndim==2 else ws[we,wo];om=w[turb,7];num=np.bincount(wf[turb].ravel(),weights=np.repeat(wa[turb]*np.log(np.maximum(om,1e-8))/3,3),minlength=n);tb=tau.copy();tb[wall]=np.exp(-num[wall]/wden[wall]);tb[inlet]=taui;return w,tb
     def residual(blocks,rhs):
         A,B,D,G,C=blocks;return (rhs-A@x[:3*n]-G@x[3*n:])[uf],D@x[:3*n]-C@x[3*n:]
     def scalar(which,bcv,free,old):
+        if native.perf4_mode>=4:return native.perf4_scalar(x[:3*n],k,tau,which,bcv,free,old,cfg["scalar_rtol"],cfg["scalar_maxiter"])
         if cfg.get("g4d1"):return native.scalar_g4d1(x[:3*n],k,tau,which,bcv,free,old,cfg["scalar_rtol"],cfg["scalar_maxiter"],cfg.get("audit_g4d1",False))
         H,f=native.scalar(x[:3*n],k,tau,which);tt=time.perf_counter()
         if native.host_ops:M,act=native.reduce("scalar_"+str(which),H,free,free,bcv);rhs=f[free]-act
@@ -142,6 +151,15 @@ def run(cfg):
     latest_states=None
     latest_sampling=None
     body_forces=WallForces(m,X,E) if 'body_faces' in m else None
+    if cfg.get('perf10_checkpoint'):
+        with np.load(cfg['perf10_checkpoint']) as cp:
+            if not np.array_equal(cp['X'],X) or not np.array_equal(cp['E'],E) or int(cp['it'])!=1000:raise ValueError('PERF10 checkpoint mesh or step mismatch')
+            native.audit_perf3(cp['u'].T.copy().ravel(),cp['nut'],cp['k'],cp['tau'])
+            print('PERF10 frozen1000',json.dumps(native.perf3_audit),flush=True)
+    if cfg.get('perf3_audit',True) and native.perf3_mode:native.audit_perf3(x[:3*n],nut,k,tau)
+    p6=Schedule(cfg,native,steps)
+    if p6.enabled and body_forces is not None:
+        raise ValueError("PERF6 fixed pipe test excludes body-force output")
     history=[];base=None;converged=False;loopstart=time.perf_counter();last_diag=None
     cycle_timings=[]
     def save_checkpoint(step):
@@ -161,34 +179,94 @@ def run(cfg):
         (out/'history.tmp.json').write_text(json.dumps(history));(out/'history.tmp.json').replace(out/'history.json')
     if cfg.get('vtu_every',0)>0 and not cfg.get('restart_checkpoint'):save_vtu(0)
     for step in range(1,steps+1):
+        if step==3 and native.perf5_mode==2:native.perf5_fields_init(x,k,tau,nut,wf,turb,wa,windex,wden,inlet)
         cycle_start=time.perf_counter();before=native.stats.copy();native.cycle_peak=0;native.host_cycle_samples={}
         if adaptive is not None:
             t_adaptive=time.perf_counter();production_states,production_sampling=adaptive.compute(x[:3*n].reshape(3,n).T,k,commit=True);native.stats['adaptive_wall_sampling']=native.stats.get('adaptive_wall_sampling',0.)+time.perf_counter()-t_adaptive
-        blocks,rhs,ws=native.flow(x[:3*n],nut,k,reduce=(uf,bc),pressure=x[3*n:] if native.g4c2 else None);w,tb=wall_values(ws)
-        if adaptive is not None and not np.allclose(w,production_states,rtol=1e-12,atol=1e-13):raise RuntimeError('Native adaptive wall state parity failed')
-        if step==1:
-            vd=x[:3*n].reshape(3,n).T;vn=np.einsum('fja,fa->fj',vd[wf],wn);mean=vn.mean(1)-vn.sum(1)/3
-            print('A3_INITIAL_NATIVE_STATE',json.dumps(state_audit(w,phys,wa,wn,mean,patch_ids,patch_names)),flush=True)
-        if not laminar:tau[fixedt]=tb[fixedt]
-        if native.g4c2:
-            local=tuple(max(float(z),1e-14) for z in native.g4c2_norms);rm=rc=None
-            if native.g4c2_audit:
-                rm,rc=residual(blocks,rhs);ref=np.array([np.linalg.norm(rm),np.linalg.norm(rc)]);err=np.max(abs(ref-native.g4c2_norms)/np.maximum(ref,1e-14));print('G4C2_FROZEN_NORM_AUDIT',err,flush=True)
-                if err>1e-9:raise RuntimeError('G4C2 frozen residual norm mismatch')
-        else:rm,rc=residual(blocks,rhs);local=(max(np.linalg.norm(rm),1e-14),max(np.linalg.norm(rc),1e-14))
-        base=local if base is None else base;scales=local if cfg['simple_normalization']=='local' else base
-        uv,pv,h=native.simple(blocks,rhs,bc,uf,x[:3*n],x[3*n:],cfg,scales);y=np.r_[bc.copy(),pv];y[uf]=uv;change=float(np.linalg.norm(y-x)/max(np.linalg.norm(y),1e-30));x+=cfg.get('flow_relaxation',ur)*(y-x)
-        if host_lean:
-            del blocks,rhs,ws,rm,rc,w,uv,pv,y
-            native.host_sample("momentum_released")
-        if laminar:
-            kit=tit=negk=negt=limits=0;kr=tr=kc=tc=0.
+        resident=native.perf5_mode==2 and step>=3
+        direct=native.perf5_mode==1 and step>=3
+        if resident:
+            audit=step==3
+            ws=native.perf5_flow(wall_audit=audit)
+            expected=wall_values(ws)[1] if audit else None
+            native.perf5_wall(taui,expected)
+            local=native.perf5_prepare();base=local if base is None else base;scales=local if cfg['simple_normalization']=='local' else base
+            _,_,h,change=native.perf5_simple(cfg,scales,True)
+            kit,kr,kc,negk,_=native.perf5_resident_scalar(0,cfg,ki,ur)
+            tit,tr,tc,negt,limits=native.perf5_resident_scalar(1,cfg,ki,ur)
+            native.perf5_nut(ur)
         else:
-            kb=np.zeros(n);kb[inlet]=ki;ky,kit,kr=scalar(0,kb,freek,k);negk=int(np.sum(ky<1e-12));ky=np.maximum(ky,1e-12);kc=float(np.linalg.norm(ky-k)/np.linalg.norm(k));k+=ur*(ky-k);tb0=np.zeros(n);tb0[fixedt]=tb[fixedt];ty,tit,tr=scalar(1,tb0,freet,tau);negt=int(np.sum(ty<1e-8));lo=np.maximum(1e-8,tau/2);hi=np.minimum(1e4,tau*2);limits=int(np.sum((ty[freet]<lo[freet])|(ty[freet]>hi[freet])));ty=np.clip(ty,lo,hi);ty[fixedt]=tb[fixedt];tc=float(np.linalg.norm(ty-tau)/np.linalg.norm(tau));tau+=ur*(ty-tau);nut+=ur*(native.scalar(x[:3*n],k,tau,2)-nut)
-        if not np.all(np.isfinite(np.r_[x,k,tau,nut])):raise RuntimeError('nonfinite RANS')
+            if direct:
+                ws=native.perf5_flow(x[:3*n],nut,k);w,tb=wall_values(ws)
+                tau[fixedt]=tb[fixedt]
+                local=native.perf5_prepare(x[3*n:]);base=local if base is None else base;scales=local if cfg['simple_normalization']=='local' else base
+                uv,pv,h,_=native.perf5_simple(cfg,scales,False);y=np.r_[bc.copy(),pv];y[uf]=uv;change=float(np.linalg.norm(y-x)/max(np.linalg.norm(y),1e-30));x+=cfg.get('flow_relaxation',ur)*(y-x)
+                del ws,w,uv,pv,y
+            else:
+                blocks,rhs,ws=native.flow(x[:3*n],nut,k,reduce=(uf,bc),pressure=x[3*n:] if native.g4c2 else None);w,tb=wall_values(ws)
+                if adaptive is not None and not np.allclose(w,production_states,rtol=1e-12,atol=1e-13):raise RuntimeError('Native adaptive wall state parity failed')
+                if step==1:
+                    vd=x[:3*n].reshape(3,n).T;vn=np.einsum('fja,fa->fj',vd[wf],wn);mean=vn.mean(1)-vn.sum(1)/3
+                    print('A3_INITIAL_NATIVE_STATE',json.dumps(state_audit(w,phys,wa,wn,mean,patch_ids,patch_names)),flush=True)
+                if not laminar:tau[fixedt]=tb[fixedt]
+                if native.g4c2:
+                    local=tuple(max(float(z),1e-14) for z in native.g4c2_norms);rm=rc=None
+                    if native.g4c2_audit:
+                        rm,rc=residual(blocks,rhs);ref=np.array([np.linalg.norm(rm),np.linalg.norm(rc)]);err=np.max(abs(ref-native.g4c2_norms)/np.maximum(ref,1e-14));print('G4C2_FROZEN_NORM_AUDIT',err,flush=True)
+                        if err>1e-9:raise RuntimeError('G4C2 frozen residual norm mismatch')
+                else:
+                    rm,rc=residual(blocks,rhs)
+                    native.perf6_raw=(float(np.linalg.norm(rm)),float(np.linalg.norm(rc)))
+                    local=tuple(max(v,1e-14) for v in native.perf6_raw)
+                base=local if base is None else base;scales=local if cfg['simple_normalization']=='local' else base
+                native.perf5_ref_norms=local
+                uv,pv,h=native.simple(blocks,rhs,bc,uf,x[:3*n],x[3*n:],cfg,scales);y=np.r_[bc.copy(),pv];y[uf]=uv;change=float(np.linalg.norm(y-x)/max(np.linalg.norm(y),1e-30));x+=cfg.get('flow_relaxation',ur)*(y-x)
+                if host_lean:
+                    del blocks,rhs,ws,rm,rc,w,uv,pv,y
+                    native.host_sample("momentum_released")
+            if laminar:
+                kit=tit=negk=negt=limits=0;kr=tr=kc=tc=0.
+            else:
+                kb=np.zeros(n);kb[inlet]=ki;ky,kit,kr=scalar(0,kb,freek,k);negk=int(np.sum(ky<1e-12));ky=np.maximum(ky,1e-12);kc=float(np.linalg.norm(ky-k)/np.linalg.norm(k));k+=ur*(ky-k);tb0=np.zeros(n);tb0[fixedt]=tb[fixedt];ty,tit,tr=scalar(1,tb0,freet,tau);negt=int(np.sum(ty<1e-8));lo=np.maximum(1e-8,tau/2);hi=np.minimum(1e4,tau*2);limits=int(np.sum((ty[freet]<lo[freet])|(ty[freet]>hi[freet])));ty=np.clip(ty,lo,hi);ty[fixedt]=tb[fixedt];tc=float(np.linalg.norm(ty-tau)/np.linalg.norm(tau));tau+=ur*(ty-tau);nut+=ur*(native.scalar(x[:3*n],k,tau,2)-nut)
+            if not np.all(np.isfinite(np.r_[x,k,tau,nut])):raise RuntimeError('nonfinite RANS')
         row=dict(it=step,simple_iterations=len(h),simple_mom=h[-1]['rm'],simple_cont=h[-1]['rc'],simple_miss=max(h[-1]['rm'],h[-1]['rc'])>=cfg['simple_rtol'],pcg=sum(v['pcg'] for v in h),pressure_misses=sum(v['miss'] for v in h),pressure_true_rtol=h[-1]['pressure'],k_iterations=kit,tau_iterations=tit,k_true_rtol=kr,tau_true_rtol=tr,scalar_misses=int(kr>cfg['scalar_rtol'])+int(tr>cfg['scalar_rtol']),flow_change=change,k_change=kc,tau_change=tc,negative_k=negk,negative_tau=negt,tau_limited=limits,start_mom=float(local[0]/base[0]),start_cont=float(local[1]/base[1]))
+        if native.p7fixed:
+            if kit!=2 or tit!=2 or len(h)!=1:raise RuntimeError('PERF7 changed sweep count')
+            row['scalar_above_reference_rtol']=row['scalar_misses']
+            row['scalar_misses']=0
+            row['momentum_sweeps']=cfg['momentum_sweeps']
         cycle_timings.append(dict(step=step,peak_native_buffer_bytes=native.cycle_peak,retained_flow_bytes=native.retained_flow,seconds=time.perf_counter()-cycle_start,host_samples=native.host_cycle_samples.copy(),timing={key:value-before.get(key,0) for key,value in native.stats.items()}))
-        if step==steps or ((not fixed or cfg.get('fixed_run_outputs',False)) and (step==1 or step%cfg.get('report_every',10)==0 or max(change,kc,tc)<otol)):
+        p6.observe(native,cycle_timings[-1])
+        if p6.enabled:
+            p6.previous(step,history,native.perf6_raw,base)
+            full=p6.full(step)
+            pull=full or p6.checkpoint(step)
+        else:
+            full=step==steps or ((not fixed or cfg.get('fixed_run_outputs',False)) and (step==1 or step%cfg.get('report_every',10)==0 or max(change,kc,tc)<otol))
+            pull=step==steps or step%cfg.get('report_every',10)==0 or max(change,kc,tc)<otol or (cfg.get('checkpoint_every',0)>0 and step%cfg['checkpoint_every']==0)
+        if resident and pull:
+            native.perf5_download(x,k,tau,nut)
+            p6.copies.append(step)
+        if p6.enabled and resident and p6.checkpoint(step) and not full:
+            # Checkpoints require wall data at the updated solution. Assemble on
+            # device and download only the small wall array beyond the checkpoint.
+            saved=native.stats.copy()
+            t6=time.perf_counter()
+            snap=native.perf5_flow(wall_audit=True)
+            latest_states=wall_values(snap)[0].copy()
+            latest_sampling=centroid_diag(latest_states)
+            latest_adaptive_step=step
+            p6.snapshots.append(step)
+            if step==steps and due(step,p6.residual):
+                # No following production assembly and no CPU residual available.
+                native.perf5_prepare()
+                p6.record(row,native.perf6_raw,base,'final_gpu_assembly')
+            native.stats=saved
+            p6.snapshot_time+=time.perf_counter()-t6
+            del snap
+        if full:
+            p6.calls.append(step)
+            row['perf6_residual_source']='full_cpu_diagnostic'
             # Reassembly for true nonlinear residual; separately timed, not counted in production phase times.
             saved=native.stats.copy();tt=time.perf_counter()
             if adaptive is not None:
@@ -223,8 +301,33 @@ def run(cfg):
             save_checkpoint(step)
             if cfg.get('pipe50_diagnostics',False) and 'f_wall' in row:
                 print(f'MOODY it={step} wall={row["wall_friction_error_pct"]:+.3f}% whole={row["whole_moody_pct"]:+.3f}% slope={row["developed_moody_pct"]:+.3f}% flux={row["outlet_flux_error_pct"]:+.3e}% pcg={row["pcg"]} k/tau={kit}/{tit} prod_s={cycle_timings[-1]["seconds"]:.4f}',flush=True)
-    native.host_sample("pre_output");loop_seconds=time.perf_counter()-loopstart;d=dict(backend=cfg['backend'],mode=mode,tets=ne,nodes=n,steps=step,converged=converged,fixed_iterations=fixed,total_simple=sum(r['simple_iterations'] for r in history),total_pcg=sum(r['pcg'] for r in history),inner_misses=sum(r['simple_miss'] for r in history),pressure_misses=sum(r['pressure_misses'] for r in history),scalar_misses=sum(r['scalar_misses'] for r in history),negative_candidates=sum(r['negative_k']+r['negative_tau'] for r in history),amg_levels=native.pmis_levels if native.pmis_active else [a.shape[0] for a in native.amg.A],amg_backend=cfg.get("amg_backend","legacy"),amg_smoother=cfg.get("amg_smoother","legacy"),pmis_retained_bytes=native.pmis_retained,pmis_complexity=native.pmis_complexity,final_mom_rtol=row['nonlinear_mom'],final_cont_rtol=row['nonlinear_cont'],mesh_seconds=mesh_seconds,wall_distance_seconds=distance_seconds,pattern_seconds=pattern_seconds,loop_seconds=loop_seconds,initial_nut_seconds=initial_nut_seconds,seconds=time.perf_counter()-start,timing=native.stats,cycle_timings=cycle_timings,optimized_quadrature=optimized,amg_refresh=native.amg_refresh,peak_native_buffer_bytes=native.peak,retained_flow_bytes=native.retained_flow,compact_segregated=compact,persistent_flow=native.persistent,fast_interior=native.fast_interior,compact_walls=native.advanced,phase_peak_bytes=native.phase_peak,host_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,**wall_info,**last_diag)
+    native.host_sample("pre_output");loop_seconds=time.perf_counter()-loopstart;d=dict(backend=cfg['backend'],mode=mode,tets=ne,nodes=n,steps=step,converged=converged,fixed_iterations=fixed,total_simple=sum(r['simple_iterations'] for r in history),total_pcg=sum(r['pcg'] for r in history),inner_misses=sum(r['simple_miss'] for r in history),pressure_misses=sum(r['pressure_misses'] for r in history),scalar_misses=sum(r['scalar_misses'] for r in history),negative_candidates=sum(r['negative_k']+r['negative_tau'] for r in history),amg_levels=native.pmis_levels if native.pmis_active else [a.shape[0] for a in native.amg.A],amg_backend=cfg.get("amg_backend","legacy"),amg_smoother=cfg.get("amg_smoother","legacy"),pmis_retained_bytes=native.pmis_retained,pmis_complexity=native.pmis_complexity,final_mom_rtol=row.get('nonlinear_mom'),final_cont_rtol=row.get('nonlinear_cont'),mesh_seconds=mesh_seconds,wall_distance_seconds=distance_seconds,pattern_seconds=pattern_seconds,loop_seconds=loop_seconds,initial_nut_seconds=initial_nut_seconds,seconds=time.perf_counter()-start,timing=native.stats,cycle_timings=cycle_timings,optimized_quadrature=optimized,amg_refresh=native.amg_refresh,peak_native_buffer_bytes=native.peak,retained_flow_bytes=native.retained_flow,compact_segregated=compact,persistent_flow=native.persistent,fast_interior=native.fast_interior,compact_walls=native.advanced,phase_peak_bytes=native.phase_peak,host_peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,**wall_info,**(last_diag if full else {}))
     d.update(source_iteration=source_iteration,bf3_lowrank=cfg.get('bf3_lowrank',False),g4d1=cfg.get("g4d1",False),audit_g4d1=cfg.get("audit_g4d1",False),scalar_rtol=cfg["scalar_rtol"],scalar_maxiter=cfg["scalar_maxiter"],g4c2=cfg.get("g4c2",False),g4c_schur=cfg.get("g4c_schur",False),audit_g4c=cfg.get("audit_g4c",False),g4b_backend=cfg.get("g4b_backend","host"),audit_g4b=cfg.get("audit_g4b",False),nodal_block_backend=cfg.get('nodal_block_backend','host'),audit_nodal_blocks=cfg.get('audit_nodal_blocks',False),host_threads_actual=native.host_ops.actual if native.host_ops else 0,host_lean=host_lean,host_setup_samples=host_setup,host_phase_samples=native.host_samples)
+    d.update(perf3_cache_mode=native.perf3_mode,perf3_cache_bytes=native.perf3_bytes,perf3_cache_setup_seconds=native.perf3_setup,perf3_frozen_audit=native.perf3_audit,perf3_audit_seconds=native.perf3_audit_seconds)
+    d.update(perf4_mode=native.perf4_mode,perf4_audit=native.perf4_audit,perf4_flow_setup_seconds=native.perf4_flow_setup,perf4_scalar_audit_seconds=native.perf4_scalar_audit_seconds,perf4_rans_retained_bytes=int(native.lib.rans_live_bytes()),perf4_simple_retained_bytes=max(0,int(native.sol.simple_perf4_bytes())-(8*n if native.pmis_retained else 0)))
+    d.update(perf5_mode=native.perf5_mode,perf5_handoff_audits=native.perf5_audits,perf5_audit_seconds=native.perf5_audit_seconds,perf5_wall_tau_error=native.perf5_wall_error,perf5_fields_setup_seconds=native.perf5_setup_seconds,perf5_report_d2h_bytes=native.perf5_report_bytes,perf5_report_seconds=native.perf5_report_seconds)
+    # Validate the exact next-assembly path against the independently
+    # reassembled CPU diagnostic. No additional SIMPLE or field update.
+    if p6.audit and full and resident:
+        t6=time.perf_counter()
+        saved=native.stats
+        native.stats=saved.copy()
+        if os.environ.get('NODALS_PROBE9')=='1':
+            native.lib.rans_probe9.argtypes=[ElementParams,P,ct.c_int]
+            native.check(native.lib.rans_probe9(native.p,native.msg,1024))
+        native.perf5_flow()
+        native.perf5_prepare()
+        p6.compare(step,(row['nonlinear_mom_abs'],row['nonlinear_cont_abs']),
+                   native.perf6_raw,'independent_final_gpu')
+        if p6.enabled and due(step,p6.residual):
+            row['perf6_final_gpu_abs']=list(native.perf6_raw)
+        native.stats=saved
+        p6.audit_time+=time.perf_counter()-t6
+        print('PERF6 FINAL GPU RESIDUAL CHECK',p6.checks[-1],flush=True)
+    if native.p7fixed:
+        d.update(scalar_solver='fgs-fixed',scalar_rtol_diagnostic_only=True,
+                 scalar_above_reference_rtol=sum(v['scalar_above_reference_rtol'] for v in history))
+    d['perf6']=p6.stats()
     save_checkpoint(step);
     if cfg.get('vtu_every',0)>0 and step%cfg['vtu_every']!=0:save_vtu(step)
     (out/'result.json').write_text(json.dumps(d,indent=2));print(json.dumps(d,indent=2));return 0 if fixed or converged else 3

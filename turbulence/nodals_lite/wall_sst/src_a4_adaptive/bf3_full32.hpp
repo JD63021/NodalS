@@ -88,6 +88,12 @@ __global__ void lr_wall_kernel(Request r,const int*ids){int e=ids[blockIdx.x],t=
  if(t<27&&!lr32::lr_quad(p,f,d,t,d.q[t]))atomicExch(&bad,1);__syncthreads();if(bad){if(!t)fail(r.err);return;}
  if(t<16)lr32::lr_moment(p,f,d,t);if(t<4*f.nf)lr32::lr_stab_moment(f,d,s,t);__syncthreads();int n=12+f.nf;
  for(int k=t;k<n*n+8*n;k+=128)lr32::lr_aug(p,f,d,k,s);__syncthreads();
- for(int k=t;k<entries;k+=128){double v=double(lr32::lr_final(p,f,d,k));if(v!=0.)store(r,w,k,v);}if(t<w.nf)wall(r,w,e,t);
+ for(int k=t;k<entries;k+=128){double v=double(lr32::lr_final(p,f,d,k));if(v!=0.)store(r,w,k,v);}
+#ifdef NODALS_WALL_SPLIT
+ if(!wall_split_active(r)&&t<w.nf)wall(r,w,e,t);
+#else
+ if(t<w.nf)wall(r,w,e,t);
+#endif
+
 }
 #endif

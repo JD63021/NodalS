@@ -93,7 +93,79 @@ struct Result{double rm,rc,mrel,pr;int pcg,miss;};
 struct DeviceFlow {double *a,*d,*g,*c,*diag,*iv,*f,*h;int device,nv,np,az,dz,gz,cz;};
 struct SchurInput { const double* H; const double* refS; const double* refInv; const int* cslots; int nc; const int* er; void (*prepare)(const SchurInput&,Mat<double>&,const Mat<double>&,const Mat<double>&,Buf<double>&,int,double*); };
 inline double g4c_profile[8]={};
-inline void solve(const Desc*mat,const LevelDesc*ld,int levels,const int*off,int colors,const int*ids,const double*diag,const double*inv,const double*f,const double*g,double*u,double*p,Params par,Result*out,int*done,const SchurInput* input=nullptr,const DeviceFlow* dev=nullptr){reset_profile();std::fill_n(g4c_profile,8,0.);auto start=Clock::now();Mat<double>A=dev?Mat<double>(mat[0],dev->a):Mat<double>(mat[0]);Mat<double>B(mat[1]);Mat<double>D=dev?Mat<double>(mat[2],dev->d):Mat<double>(mat[2]);Mat<double>G=dev?Mat<double>(mat[3],dev->g):Mat<double>(mat[3]);Mat<double>C=dev?Mat<double>(mat[4],dev->c):Mat<double>(mat[4]);Mat<double>Bt(mat[5]),S(mat[6]);int nv=A.n,np=C.n,n=nv/3;Buf<double>U(nv,u),P(np,p),F=dev?Buf<double>(nv,dev->f,BorrowTag{}):Buf<double>(nv,f),H=dev?Buf<double>(np,dev->h,BorrowTag{}):Buf<double>(np,g),di=dev?Buf<double>(nv,dev->diag,BorrowTag{}):Buf<double>(nv,diag),iv=dev?Buf<double>(18*n,dev->iv,BorrowTag{}):Buf<double>(18*n,inv);std::unique_ptr<AMG> amg;
+
+struct Perf4SimpleSpace {
+ Mat<double>A,B,D,G,C,Bt,S;int nv,np,n;
+ Buf<double>U,P,F,H,di,iv,b,rr,t,r,dp,z,q,ap,sum;Buf<int>id;
+ Perf4SimpleSpace(const Desc*m,const int*ids,const double*diag,const double*inv,const double*f,const double*g,const double*u,const double*p):
+ A(m[0]),B(m[1]),D(m[2]),G(m[3]),C(m[4]),Bt(m[5]),S(m[6]),nv(A.n),np(C.n),n(nv/3),
+ U(nv,u),P(np,p),F(nv,f),H(np,g),di(nv,diag),iv(18*n,inv),b(nv),rr(nv),t(nv),r(np),dp(np),z(np),q(np),ap(np),sum(1),id(n,ids){}
+ void refresh(const Desc*m,const double*diag,const double*inv,const double*f,const double*g,const double*u,const double*p){
+  Mat<double>* v[7]={&A,&B,&D,&G,&C,&Bt,&S};
+  for(int j=0;j<7;j++){if(m[j].n!=v[j]->n||m[j].m!=v[j]->m||m[j].nnz!=v[j]->v.n)throw std::runtime_error("PERF4 SIMPLE fixed graph dimensions changed");if(j!=1&&j!=5)v[j]->v.set(m[j].v);}
+  U.set(u);P.set(p);F.set(f);H.set(g);di.set(diag);iv.set(inv);
+ }
+};
+static std::unique_ptr<Perf4SimpleSpace> perf4_simple_space;
+static bool perf4_simple_enabled=false;
+static bool perf5_prepared=false,perf5_skip_readback=false;
+
+#include "perf6_trace.hpp"
+inline void solve_perf4(const Desc*mat,const LevelDesc*ld,int levels,const int*off,int colors,const int*ids,const double*diag,const double*inv,const double*f,const double*g,double*u,double*p,Params par,Result*out,int*done,const SchurInput* input=nullptr,const DeviceFlow* dev=nullptr){reset_profile();std::fill_n(g4c_profile,8,0.);auto start=Clock::now();if(input||dev||levels!=0||par.mode||(!perf5_prepared&&(!diag||!inv||!f||!g)))throw std::runtime_error("PERF4 persistent SIMPLE requires full coupled PMIS path");
+if(!perf5_prepared){if(!perf4_simple_space)perf4_simple_space=std::make_unique<Perf4SimpleSpace>(mat,ids,diag,inv,f,g,u,p);else perf4_simple_space->refresh(mat,diag,inv,f,g,u,p);}else if(!perf4_simple_space)throw std::runtime_error("PERF5 missing prepared SIMPLE workspace");
+auto &w=*perf4_simple_space;auto&A=w.A;auto&B=w.B;auto&D=w.D;auto&G=w.G;auto&C=w.C;auto&Bt=w.Bt;auto&S=w.S;int nv=w.nv,np=w.np,n=w.n;auto&U=w.U;auto&P=w.P;auto&F=w.F;auto&H=w.H;auto&di=w.di;auto&iv=w.iv;std::unique_ptr<AMG> amg;
+if(input)input->prepare(*input,S,C,B,iv,n,g4c_profile);
+#ifdef SMP_PMIS
+pmis_build_s=pmis_refresh_s=0;
+if(levels==0){auto ts=Clock::now();if(!pmis_session||(pmis_interval>0&&pmis_session->updates+1>=pmis_interval)){pmis_session.reset();pmis_session=std::make_unique<PMISSession>();if(input||perf5_prepared){std::vector<double> hostS(S.v.n);S.v.get(hostS.data());Desc sd=mat[6];sd.v=hostS.data();g4c_profile[4]+=8.*S.v.n;pmis_session->build(sd,pmis_smoother,pmis_theta,pmis_pmax,pmis_terminal,pmis_omega,pmis_sweeps);}else pmis_session->build(mat[6],pmis_smoother,pmis_theta,pmis_pmax,pmis_terminal,pmis_omega,pmis_sweeps);sync();pmis_build_s=elapsed(ts);}else{if(input||perf5_prepared)pmis_session->refresh_device(mat[6],S.view(),pmis_refresh_fine,input&&input->refS!=nullptr,&g4c_profile[6]);else pmis_session->refresh(mat[6],pmis_refresh_fine);sync();pmis_refresh_s=elapsed(ts);}}
+else {pmis_session.reset();amg=std::make_unique<AMG>(ld,levels);}
+#else
+if(levels==0)throw std::runtime_error("PMIS requires GPU build with imported NodalS source");amg=std::make_unique<AMG>(ld,levels);
+#endif
+auto&b=w.b;auto&rr=w.rr;auto&t=w.t;auto&r=w.r;auto&dp=w.dp;auto&z=w.z;auto&q=w.q;auto&ap=w.ap;auto&sum=w.sum;auto&id=w.id;
+sync();setup_seconds=elapsed(start);
+#ifdef SMP_PMIS
+setup_seconds-=pmis_build_s+pmis_refresh_s;
+#endif
+start=Clock::now();*done=0;p6trace.begin();
+for(int k=0;k<par.steps;k++){RUN(assign<double>,nv,b.p,F.p);RUN(mv<double>,nv,G.view(),P.p,b.p,-1.,1.);RUN(assign<double>,nv,rr.p,b.p);RUN(mv<double>,nv,A.view(),U.p,rr.p,-1.,1.);double r0=norm(nv,rr.p,sum);
+p6trace.stamp(Perf6Trace::Predictor);
+for(int a=par.mode?0:-1;a<(par.mode?3:0);a++)for(int s=0;s<par.sweeps;s++)for(int c=0;c<colors;c++)RUN(gs,off[c+1]-off[c],A.view(),id.p+off[c],n,iv.p,di.p,b.p,U.p,par.damp,a);
+p6trace.stamp(Perf6Trace::Sweeps);
+RUN(assign<double>,nv,rr.p,b.p);RUN(mv<double>,nv,A.view(),U.p,rr.p,-1.,1.);double mr=norm(nv,rr.p,sum)/std::max(r0,1e-30);
+p6trace.stamp(Perf6Trace::Predictor);
+
+RUN(mv<double>,np,D.view(),U.p,r.p,1.,0.);RUN(mv<double>,np,C.view(),P.p,r.p,-1.,1.);RUN(axpy<double>,np,r.p,H.p,-1.);double bn=norm(np,r.p,sum),rel=bn?1.:0.,rho0=0;RUN(zero<double>,np,dp.p);RUN(zero<double>,np,q.p);int it=0;
+p6trace.stamp(Perf6Trace::PressureRhs);
+while(it<par.cap&&rel>par.ptol){
+#ifdef SMP_PMIS
+if(levels==0)pmis_session->apply(r.p,z.p,bn);else
+#endif
+amg->apply(r.p,z.p,bn);
+p6trace.stamp(Perf6Trace::VCycle);
+double rho=inner(np,r.p,z.p,sum);
+p6trace.stamp(Perf6Trace::PcgReductions);
+if(!(rho>0&&std::isfinite(rho)))throw std::runtime_error("AMG-PCG nonpositive rho at SIMPLE iteration "+std::to_string(k+1)+" PCG iteration "+std::to_string(it+1));RUN(update_p,np,q.p,z.p,r.p,it?rho/rho0:0.);
+p6trace.stamp(Perf6Trace::PcgVectors);
+RUN(mv<double>,np,S.view(),q.p,ap.p,1.,0.);
+p6trace.stamp(Perf6Trace::SchurMv);
+double den=inner(np,q.p,ap.p,sum);
+p6trace.stamp(Perf6Trace::PcgReductions);
+if(!(den>0&&std::isfinite(den)))throw std::runtime_error("Schur nonpositive curvature");RUN(axpy<double>,np,dp.p,q.p,rho/den);RUN(axpy<double>,np,r.p,ap.p,-rho/den);rho0=rho;it++;
+p6trace.stamp(Perf6Trace::PcgVectors);
+rel=norm(np,r.p,sum)/bn;
+p6trace.stamp(Perf6Trace::PcgReductions);
+}
+// True FP64 Schur residual before correction.
+RUN(mv<double>,np,D.view(),U.p,r.p,1.,0.);RUN(mv<double>,np,C.view(),P.p,r.p,-1.,1.);RUN(axpy<double>,np,r.p,H.p,-1.);RUN(mv<double>,np,S.view(),dp.p,r.p,-1.,1.);rel=bn?norm(np,r.p,sum)/bn:0.;
+p6trace.stamp(Perf6Trace::TruePressure);
+RUN(mv<double>,nv,Bt.view(),dp.p,t.p,1.,0.);RUN(corr,n,U.p,t.p,iv.p+9*n,par.alpha);RUN(axpy<double>,np,P.p,dp.p,par.alpha);
+p6trace.stamp(Perf6Trace::Correction);
+
+RUN(assign<double>,nv,rr.p,F.p);RUN(mv<double>,nv,A.view(),U.p,rr.p,-1.,1.);RUN(mv<double>,nv,G.view(),P.p,rr.p,-1.,1.);double rm=norm(nv,rr.p,sum)/par.mscale;RUN(mv<double>,np,D.view(),U.p,r.p,1.,0.);RUN(mv<double>,np,C.view(),P.p,r.p,-1.,1.);RUN(axpy<double>,np,r.p,H.p,-1.);double rc=norm(np,r.p,sum)/par.cscale;
+p6trace.stamp(Perf6Trace::FinalNorms);
+if(!std::isfinite(rm+rc+rel))throw std::runtime_error("nonfinite SIMPLE residual");out[k]={rm,rc,mr,rel,it,rel>par.ptol};*done=k+1;if(std::max(rm,rc)<par.tol)break;}sync();solve_seconds=elapsed(start);if(!perf5_skip_readback){U.get(u);P.get(p);}}
+inline void solve(const Desc*mat,const LevelDesc*ld,int levels,const int*off,int colors,const int*ids,const double*diag,const double*inv,const double*f,const double*g,double*u,double*p,Params par,Result*out,int*done,const SchurInput* input=nullptr,const DeviceFlow* dev=nullptr){if(perf4_simple_enabled){solve_perf4(mat,ld,levels,off,colors,ids,diag,inv,f,g,u,p,par,out,done,input,dev);return;}reset_profile();std::fill_n(g4c_profile,8,0.);auto start=Clock::now();Mat<double>A=dev?Mat<double>(mat[0],dev->a):Mat<double>(mat[0]);Mat<double>B(mat[1]);Mat<double>D=dev?Mat<double>(mat[2],dev->d):Mat<double>(mat[2]);Mat<double>G=dev?Mat<double>(mat[3],dev->g):Mat<double>(mat[3]);Mat<double>C=dev?Mat<double>(mat[4],dev->c):Mat<double>(mat[4]);Mat<double>Bt(mat[5]),S(mat[6]);int nv=A.n,np=C.n,n=nv/3;Buf<double>U(nv,u),P(np,p),F=dev?Buf<double>(nv,dev->f,BorrowTag{}):Buf<double>(nv,f),H=dev?Buf<double>(np,dev->h,BorrowTag{}):Buf<double>(np,g),di=dev?Buf<double>(nv,dev->diag,BorrowTag{}):Buf<double>(nv,diag),iv=dev?Buf<double>(18*n,dev->iv,BorrowTag{}):Buf<double>(18*n,inv);std::unique_ptr<AMG> amg;
 if(input)input->prepare(*input,S,C,B,iv,n,g4c_profile);
 #ifdef SMP_PMIS
 pmis_build_s=pmis_refresh_s=0;

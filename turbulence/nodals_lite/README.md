@@ -1,5 +1,7 @@
 # NodalS-lite — single-GPU tetrahedral SST RANS
 
+[Experimental PERF10 GPU solver and precision options](PERF10.md)
+
 Version 2 research milestone validated on 9 December 2026. This is a separately maintained
 single-GPU solver, not a replacement for the existing NodalS P1+BF3/P0 or SST modules.
 It uses continuous P1 pressure with PSPG and a P1 velocity space corrected by BF3
