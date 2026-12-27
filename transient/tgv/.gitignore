@@ -1,0 +1,6 @@
+/build/
+/results/
+/comparison/
+/comparison_split/
+__pycache__/
+*.pyc

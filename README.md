@@ -1,6 +1,10 @@
 # NodalS
 
-Research software for steady incompressible finite-element CFD. This repository
+The [fast transient solver](transient/tgv/README.md) on this branch runs the
+3D Taylor–Green vortex with mixed-precision CUDA, BDF2 and monolithic AMG.
+Start with the 16³ case or run the 128³ benchmark from the same directory.
+
+Research software for steady and transient incompressible finite-element CFD. This repository
 contains separately maintained CPU laminar, single-GPU laminar, algebraic
 mixing-length RANS, and CUDA k-omega SST implementations. Mesh support and
 boundary conditions differ between modules; do not assume arbitrary geometry
