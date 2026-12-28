@@ -1,0 +1,203 @@
+#include "solver.hpp"
+#include <iomanip>
+#include <filesystem>
+#include <sstream>
+#include <sys/resource.h>
+
+namespace dist {
+struct Record {
+    std::ostringstream out;
+    Record() {out<<std::setprecision(16)<<"{";}
+    template<class T> void put(const char* name,T x) {
+        require(std::isfinite(double(x)),"nonfinite diagnostic");
+        if(out.tellp()>1) out<<',';
+        out<<'"'<<name<<"\":"<<x;
+    }
+    void finish() {if(!rank) std::cout<<"STEP "<<out.str()<<"}"<<std::endl;}
+};
+
+void diagnostics(const Mesh& h,const Options& cfg,Record& log) {
+    double stats[17]={};
+    for(int i=0;i<h.n;i++) for(int port=0;port<2;port++) {
+        const double* a=&h.ports[8*i+4*port];
+        for(int d=0;d<3;d++) stats[port]+=a[d]*h.u[d*h.m+i];
+        stats[2+port]+=h.p[i]*a[3];
+        stats[4+port]+=a[3];
+    }
+    for(size_t q=0;q<h.faces.size();q++) {
+        const auto& face=h.faces[q];
+        double area=face.area*((face.i<h.n)+(face.j<h.n)+(face.k<h.n))/3.;
+        stats[6]+=area;
+        stats[7]+=area*h.ws[q].yp;
+        stats[8]+=area*h.ws[q].fr*h.ws[q].fr;
+        if(cfg.length>0) {
+            double shear=0,z=0;
+            for(int d=0;d<3;d++) {
+                shear+=h.ws[q].beta*h.ws[q].ut[d]*cfg.axis[d];
+                z+=cfg.axis[d]*(h.points[face.i][d]+h.points[face.j][d]+h.points[face.k][d])/3.;
+            }
+            int quarter=std::clamp(int(4*(z-cfg.origin)/cfg.length),0,3);
+            stats[9+quarter]+=area;
+            stats[13+quarter]+=area*shear;
+        }
+    }
+    reduce(stats,cfg.length>0?17:9);
+    require(stats[0]<0,"expected inward net inlet flow");
+    log.put("inlet_flux",stats[0]);
+    log.put("outlet_flux",stats[1]);
+    log.put("outlet_flux_error_pct",100*(stats[1]/(-stats[0])-1));
+    log.put("dp",stats[2]/stats[4]-stats[3]/stats[5]);
+    log.put("yp",stats[7]/stats[6]);
+    log.put("wall_model_shear_kinematic",stats[8]/stats[6]);
+    if(cfg.length>0) {
+        double u=-stats[0]/stats[4],sum=0;
+        for(int q=0;q<4;q++) {
+            sum+=stats[13+q];
+            if(stats[9+q]>0)
+                log.put(("f_wall_q"+std::to_string(q+1)).c_str(),8*stats[13+q]/(u*u*stats[9+q]));
+        }
+        log.put("f_wall",8*sum/(u*u*stats[6]));
+    }
+}
+
+void snapshot(const Mesh& h,const std::string& dir,int it) {
+    using Fields=std::array<double,7>;
+    vector<Fields> local(h.n),all(rank?0:h.nodes.total);
+    for(int i=0;i<h.n;i++) local[i]={h.u[i],h.u[i+h.m],h.u[i+2*h.m],h.p[i],h.k[i],h.tau[i],h.nut[i]};
+    Ids count(size);
+    for(int r=0;r<size;r++) count[r]=h.nodes.begin[r+1]-h.nodes.begin[r];
+    MPI_Datatype field;
+    MPI_Type_contiguous(7,MPI_DOUBLE,&field);
+    MPI_Type_commit(&field);
+    MPI_Gatherv(local.data(),h.n,field,all.data(),count.data(),h.nodes.begin.data(),field,0,MPI_COMM_WORLD);
+    MPI_Type_free(&field);
+    if(!rank) {
+        std::string path=dir+"/state"+std::to_string(it);
+        std::ofstream file(path+".tmp",std::ios::binary);
+        file.exceptions(std::ios::failbit|std::ios::badbit);
+        file.write(reinterpret_cast<const char*>(all.data()),all.size()*sizeof(Fields));
+        file.close();
+        std::filesystem::rename(path+".tmp",path);
+    }
+}
+
+int run(const std::string& dir) {
+    double start=MPI_Wtime();
+    Mesh h;
+    Options cfg;
+    std::ifstream config(dir+"/config");
+    cfg.read(config,h.physics);
+    h.input(dir+"/rank"+std::to_string(rank));
+    Simple solver;
+    Transport transport;
+    solver.init(h,cfg);
+    if(!cfg.restart) h.project(1.);
+    auto& pressure=solver.pcg;
+    auto& schur=solver.schur;
+    std::array<double,2> base{};
+    double setup=global(MPI_Wtime()-start,MPI_MAX);
+    if(!rank) std::cout<<"SETUP "<<setup<<std::endl;
+    for(int step=1;step<=cfg.steps;step++) {
+        Record log;
+        log.put("it",step);
+        double start=MPI_Wtime();
+        h.assemble();
+        h.wall_tau();
+        if(step==1) {
+            base=h.norms();
+            for(auto& b:base) b=std::max(1.e-14,b);
+            log.put("base_mom",base[0]);
+            log.put("base_cont",base[1]);
+        }
+        double a=MPI_Wtime();
+        schur.update(h);
+        solver.predict(h,cfg);
+        double b=MPI_Wtime();
+        bool refresh=(step-1)%cfg.interval==0;
+        if(refresh) pressure.refresh(schur.S,h.orig,step==1);
+        double c=MPI_Wtime();
+        auto ps=pressure.solve(schur.S,solver.rhs,solver.dp,cfg.ptol,cfg.pcap);
+        double flow=solver.correct(h,cfg);
+        double d=MPI_Wtime();
+        h.scalar(0);
+        auto ks=transport.solve(h,0,cfg);
+        double kc=transport.change;
+        int negk=transport.negative;
+        h.scalar(1);
+        auto ts=transport.solve(h,1,cfg);
+        double tc=transport.change;
+        double e=MPI_Wtime();
+        h.project(cfg.ur);
+        double end=MPI_Wtime();
+        double timing[]={end-start,a-start,b-a,c-b,d-c,e-d,end-e};
+        reduce(timing,7,MPI_MAX);
+        const char* labels[]={"production_seconds","assembly_s","schur_predictor_s","amg_setup_s",
+                              "pressure_correction_s","transport_s","projection_s"};
+        for(int j=0;j<7;j++) log.put(labels[j],timing[j]);
+        log.put("amg_refresh",int(refresh));
+        if(step==1 && !rank) {
+            std::cout<<"LEVELS";
+            for(auto l=&pressure.root;l;l=l->coarse.get()) std::cout<<" "<<l->A.rows.total;
+            std::cout<<std::endl;
+        }
+        log.put("pcg",ps.it);
+        log.put("pressure_true_rtol",ps.rel);
+        log.put("k_iterations",ks.it);
+        log.put("tau_iterations",ts.it);
+        log.put("k_true_rtol",ks.rel);
+        log.put("tau_true_rtol",ts.rel);
+        log.put("negative_k",negk);
+        log.put("negative_tau",transport.negative);
+        log.put("tau_limited",transport.limited);
+        log.put("flow_change",flow);
+        log.put("k_change",kc);
+        log.put("tau_change",tc);
+        bool candidate=!cfg.fixed && step>=20 && std::max({flow,kc,tc})<cfg.outer;
+        bool converged=false;
+        if(step==1 || step%cfg.report==0 || step==cfg.steps || candidate) {
+            double before=MPI_Wtime();
+            h.assemble();
+            auto norms=h.norms();
+            log.put("nonlinear_mom_abs",norms[0]);
+            log.put("nonlinear_cont_abs",norms[1]);
+            log.put("nonlinear_mom",norms[0]/base[0]);
+            log.put("nonlinear_cont",norms[1]/base[1]);
+            diagnostics(h,cfg,log);
+            log.put("diagnostic_seconds",global(MPI_Wtime()-before,MPI_MAX));
+            converged=candidate && (cfg.global_tol<0 ||
+                std::max(norms[0]/base[0],norms[1]/base[1])<=cfg.global_tol);
+        }
+        bool last=converged || step==cfg.steps;
+        bool save=last || (cfg.checkpoint && step%cfg.checkpoint==0);
+        bool vtu=cfg.vtu && (last || step%cfg.vtu==0);
+        if(save || vtu) snapshot(h,dir,step);
+        log.put("checkpoint",int(save));
+        log.put("vtu",int(vtu));
+        log.put("converged",int(converged));
+        if(last) {
+            struct rusage usage{};
+            getrusage(RUSAGE_SELF,&usage);
+            log.put("max_rank_rss_kib",global(usage.ru_maxrss,MPI_MAX));
+        }
+        log.finish();
+        if(last) break;
+    }
+    return 0;
+}
+} // namespace dist
+
+int main(int argc,char** argv) {
+    MPI_Init(&argc,&argv);
+    MPI_Comm_size(MPI_COMM_WORLD,&dist::size);
+    MPI_Comm_rank(MPI_COMM_WORLD,&dist::rank);
+    try {
+        dist::require(argc==2,"expected prepared partition directory");
+        dist::run(argv[1]);
+    } catch(const std::exception& e) {
+        std::cerr<<"NodalS MPI rank "<<dist::rank<<": "<<e.what()<<std::endl;
+        MPI_Abort(MPI_COMM_WORLD,1);
+        return 1;
+    }
+    MPI_Finalize();
+    return 0;
+}

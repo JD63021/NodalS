@@ -1,0 +1,255 @@
+#pragma once
+#include "distributed.hpp"
+
+namespace dist {
+// Deterministic priorities use the original mesh IDs, including on coarse grids.
+inline uint32_t priority(uint32_t x) {
+    x+=0x9e3779b9u;
+    x=(x^(x>>16))*0x7feb352du;
+    x=(x^(x>>15))*0x846ca68bu;
+    return x^(x>>16);
+}
+
+struct Level {
+    Matrix A,P,R,AP;
+    Product ap,rap;
+    Vec diag,weight,b,x,residual,tmp,dense,work;
+    std::unique_ptr<Level> coarse;
+    int sweeps=2;
+    double omega=1;
+
+    // Parallel maximal independent set on the symmetric strength graph.
+    // Non-seeds join their strongest adjacent seed, including remote ones.
+    Ids interpolation(Ids ids) {
+        int n=A.rows.n;
+        A.halo.sync_items(ids);
+        Vec peak(n);
+        for(int i=0;i<n;i++) for(int k=A.ptr[i];k<A.ptr[i+1];k++)
+            if(A.col[k]!=i) peak[i]=std::max(peak[i],std::abs(A.val[k]));
+        A.halo.sync(peak);
+        vector<Ids> graph(n);
+        for(int i=0;i<n;i++) for(int k=A.ptr[i];k<A.ptr[i+1];k++) {
+            int j=A.col[k];
+            if(j!=i && std::abs(A.val[k])>=0.15*std::min(peak[i],peak[j]))
+                graph[i].push_back(k);
+        }
+        Ids state(A.halo.width()),selected;
+        for(;;) {
+            selected.clear();
+            for(int i=0;i<n;i++) if(!state[i]) {
+                bool winner=true;
+                for(int k:graph[i]) {
+                    int j=A.col[k];
+                    if(!state[j] && priority(ids[j])>priority(ids[i])) {
+                        winner=false;
+                        break;
+                    }
+                }
+                if(winner) selected.push_back(i);
+            }
+            for(int i:selected) state[i]=1;
+            A.halo.sync_items(state);
+            int left=0;
+            for(int i=0;i<n;i++) if(!state[i]) {
+                for(int k:graph[i]) if(state[A.col[k]]==1) {state[i]=-1;break;}
+                if(!state[i]) left++;
+            }
+            if(!global(left)) break;
+            A.halo.sync_items(state);
+        }
+        Ids seeds,group(n,-1),key=ids;
+        for(int i=0;i<n;i++) if(state[i]==1) {
+            group[i]=seeds.size();
+            seeds.push_back(ids[i]);
+        }
+        Layout c(seeds.size());
+        require(c.total>0 && c.total<A.rows.total,"AMG coarsening stalled");
+        for(int& g:group) if(g>=0) g+=c.first;
+        A.halo.sync_items(group);
+        for(int i=0;i<n;i++) if(state[i]<0) {
+            double best=-1;
+            int pick=-1;
+            for(int k:graph[i]) {
+                int j=A.col[k];
+                double strength=std::abs(A.val[k]);
+                if(state[j]==1 && (strength>best || (strength==best && ids[j]<ids[pick]))) {
+                    pick=j;
+                    best=strength;
+                }
+            }
+            require(pick>=0,"uncovered aggregate");
+            group[i]=group[pick];
+            key[i]=ids[pick];
+        }
+        A.halo.sync_items(group);
+
+        A.halo.sync_items(key);
+
+        // One damped Jacobi smoothing of the tentative indicator functions.
+        // Limit fill and put the discarded row sum back on the home aggregate.
+        double bound=0;
+        for(int i=0;i<n;i++) bound=std::max(bound,omega/(weight[i]*diag[i]));
+        double damping=.9/global(bound,MPI_MAX);
+        // Use original seed IDs for tie breaks. A partition renumbers coarse
+        // variables, which must not affect truncation on symmetric meshes.
+        struct Pair {int first; double second; int id;};
+        vector<Pair> entries;
+        for(int i=0;i<n;i++) {
+            entries.clear();
+            for(int k=A.ptr[i];k<A.ptr[i+1];k++)
+                entries.push_back({group[A.col[k]],-damping*A.val[k]/diag[i],key[A.col[k]]});
+            std::sort(entries.begin(),entries.end(),[](Pair a,Pair b) {
+                return a.id!=b.id?a.id<b.id:a.second<b.second;
+            });
+            int used=0;
+            double home=1.;
+            for(auto e:entries) {
+                if(e.first==group[i]) home+=e.second;
+                else if(used && entries[used-1].first==e.first) entries[used-1].second+=e.second;
+                else entries[used++]=e;
+            }
+            int keep=std::min(3,used);
+            std::partial_sort(entries.begin(),entries.begin()+keep,entries.begin()+used,
+                [](Pair a,Pair b) {
+                    auto v=std::abs(a.second),w=std::abs(b.second);
+                    return v!=w?v>w:a.id<b.id;
+                });
+            for(int j=0;j<used;j++) {
+                if(j<keep && std::abs(entries[j].second)>1e-5) {
+                    P.col.push_back(entries[j].first);
+                    P.val.push_back(entries[j].second);
+                } else home+=entries[j].second;
+            }
+            P.col.push_back(group[i]);
+            P.val.push_back(home);
+            P.ptr.push_back(P.col.size());
+        }
+        P.finish(A.rows,c);
+        return seeds;
+    }
+
+    // Only this bounded terminal matrix is replicated. Cholesky is cached
+    // until the next numeric refresh. No gather of a fine matrix or field.
+    void factor() {
+        int m=A.rows.total;
+        dense.assign(m*m,0.);
+        work.resize(m);
+        for(int i=0;i<A.rows.n;i++) for(int k=A.ptr[i];k<A.ptr[i+1];k++)
+            dense[(i+A.rows.first)*m+A.halo.gid(A.col[k])]=A.val[k];
+        reduce(dense.data(),m*m);
+        for(int i=0;i<m;i++) for(int j=0;j<=i;j++) {
+            double v=dense[i*m+j];
+            for(int k=0;k<j;k++) v-=dense[i*m+k]*dense[j*m+k];
+            if(i==j) require(v>0,"AMG coarse matrix is not positive definite");
+            dense[i*m+j]=i==j?std::sqrt(v):v/dense[j*m+j];
+        }
+    }
+    void update(bool build,const Ids& original={}) {
+        int n=A.rows.n;
+        diag.resize(n);
+        weight.resize(n);
+        b.resize(n);
+        x.resize(n);
+        residual.resize(n);
+        for(int i=0;i<n;i++) {
+            double d=0,l1=0;
+            for(int k=A.ptr[i];k<A.ptr[i+1];k++) {
+                if(A.col[k]==i) d=A.val[k];
+                l1+=std::abs(A.val[k]);
+            }
+            require(d>0 && std::isfinite(l1),"invalid AMG diagonal");
+            diag[i]=d;
+            weight[i]=omega/l1;
+        }
+        if(A.rows.total<=80) {factor();return;}
+        Ids seeds;
+        if(build) {
+            seeds=interpolation(original);
+            R=transpose(P);
+            coarse=std::make_unique<Level>();
+            coarse->sweeps=sweeps;
+            coarse->omega=omega;
+            ap.build(A,P,AP);
+            rap.build(R,AP,coarse->A);
+        }
+        ap.update(A,P,AP);
+        rap.update(R,AP,coarse->A);
+        coarse->update(build,seeds);
+    }
+    void cycle() {
+        int n=A.rows.n;
+        if(!coarse) {
+            int m=A.rows.total;
+            std::fill(work.begin(),work.end(),0.);
+            std::copy_n(b.begin(),n,work.begin()+A.rows.first);
+            reduce(work.data(),m);
+            for(int i=0;i<m;i++) {
+                for(int j=0;j<i;j++) work[i]-=dense[i*m+j]*work[j];
+                work[i]/=dense[i*m+i];
+            }
+            for(int i=m-1;i>=0;i--) {
+                for(int j=i+1;j<m;j++) work[i]-=dense[j*m+i]*work[j];
+                work[i]/=dense[i*m+i];
+            }
+            std::copy_n(work.begin()+A.rows.first,n,x.begin());
+            return;
+        }
+        for(int i=0;i<n;i++) x[i]=weight[i]*b[i];
+        for(int pass=1;pass<=sweeps;pass++) {
+            A.mul(x,residual);
+            for(int i=0;i<n;i++) {
+                residual[i]=b[i]-residual[i];
+                if(pass<sweeps) x[i]+=weight[i]*residual[i];
+            }
+        }
+        R.mul(residual,coarse->b);
+        coarse->cycle();
+        P.mul(coarse->x,tmp);
+        for(int i=0;i<n;i++) x[i]+=tmp[i];
+        for(int pass=0;pass<sweeps;pass++) {
+            A.mul(x,tmp);
+            for(int i=0;i<n;i++) x[i]+=weight[i]*(b[i]-tmp[i]);
+        }
+    }
+};
+
+struct SolveInfo {int it=0; double rel=0;};
+struct Pressure {
+    Level root;
+    Vec r,q,aq;
+    void refresh(const Matrix& s,const Ids& indices,bool build) {
+        if(build) root.A=s;
+        else root.A.val=s.val;
+        root.update(build,indices);
+    }
+    SolveInfo solve(const Matrix& s,const Vec& rhs,Vec& dp,double tol,int cap) {
+        int n=s.rows.n;
+        r=rhs;
+        dp.assign(n,0.);
+        double b2=dot(r,r,n),old=0;
+        require(std::isfinite(b2),"nonfinite pressure RHS");
+        if(!b2) return {};
+        int it=0;
+        while(it<cap) {
+            root.b=r;
+            root.cycle();
+            double rho=dot(r,root.x,n);
+            require(rho>0 && std::isfinite(rho),"nonpositive AMG-PCG inner product");
+            if(!it) q.assign(n,0.);
+            double beta=it?rho/old:0;
+            for(int i=0;i<n;i++) q[i]=root.x[i]+beta*q[i];
+            s.mul(q,aq);
+            double den=dot(q,aq,n);
+            require(den>0 && std::isfinite(den),"nonpositive pressure curvature");
+            double alpha=rho/den;
+            for(int i=0;i<n;i++) {dp[i]+=alpha*q[i];r[i]-=alpha*aq[i];}
+            old=rho;
+            it++;
+            if(dot(r,r,n)<=tol*tol*b2) break;
+        }
+        s.mul(dp,aq);
+        for(int i=0;i<n;i++) r[i]=rhs[i]-aq[i];
+        return {it,std::sqrt(dot(r,r,n)/b2)};
+    }
+};
+} // namespace dist

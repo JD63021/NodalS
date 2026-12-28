@@ -15,6 +15,18 @@ or mixed-element support.
 | Nikuradse mixing-length | `turbulence/tet_p1bf3_rans/`, `gpu/serial_cuda/h9_rans_mixlen.cuh` | See module READMEs |
 | CUDA k-omega SST (V2) | `turbulence/sst_gpu_v2/` | `make -C turbulence/sst_gpu_v2 -j4 NVCC=/usr/local/cuda-12.2/bin/nvcc CUDA_ARCH=sm_86` |
 
+## NodalS-lite MPI CPU RANS
+
+The [MPI CPU backend](turbulence/nodals_lite/mpi/README.md) runs coupled tetrahedral
+SST k–tau with distributed assembly, pressure AMG, PCG and scalar BiCGStab.
+See the module guide for the editable case, scaling tests and measured results.
+
+```bash
+cd turbulence/nodals_lite
+NATIVE=1 bash mpi/build.sh
+python3 mpi/run.py mpi/channel.case --ranks 4
+```
+
 ## NodalS-lite (single-GPU SST RANS)
 
 [NodalS-lite](turbulence/nodals_lite/README.md) is a separately maintained
