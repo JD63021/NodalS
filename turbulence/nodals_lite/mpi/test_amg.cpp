@@ -6,7 +6,7 @@
 namespace dist {
 void check(bool value,const char* msg) { require(value,msg); }
 
-void test(int active,PressureMode mode) {
+void test(int active,PressureMode mode,int cap=4) {
     const int m=521;
     Layout layout(rank>=active?0:((rank+1)*m/active-rank*m/active));
     Matrix a;
@@ -30,7 +30,11 @@ void test(int active,PressureMode mode) {
     a.finish(layout,layout);
     Pressure pcg;
     pcg.root.mode=mode;
+    pcg.root.interp_max=cap;
     for(int pass=0;pass<4;pass++) {
+        // Vary off-diagonal values too, so using a lagged packed operator
+        // in the Krylov product fails the full-precision residual check.
+        if(pass) for(double& v:a.val) v*=1.003;
         for(int i=0;i<layout.n;i++) a.val[a.ptr[i+1]-1]+=.002*pass;
         if(pass==2) {
             Vec old=pcg.root.coarse->A.val;
@@ -38,7 +42,7 @@ void test(int active,PressureMode mode) {
             check(pcg.root.A.val==a.val,"fine matrix was not updated");
             check(pcg.root.coarse->A.val==old,"unexpected coarse refresh");
             for(int i=0;i<layout.n;i++)
-                check(pcg.root.diag[i]==a.val[a.ptr[i+1]-1],"stale fine diagonal");
+                check(pcg.root.fp64.diag[i]==a.val[a.ptr[i+1]-1],"stale fine diagonal");
         } else if(pass!=1) pcg.refresh(a,indices,pass==0);
         // Compare the smoother action with its own current full matrix on
         // every level, including the fine-only and fully lagged refreshes.
@@ -46,13 +50,24 @@ void test(int active,PressureMode mode) {
             Vec input(l->A.rows.n),expected,actual;
             for(int i=0;i<l->A.rows.n;i++) input[i]=std::sin(.13*(l->A.rows.first+i));
             l->A.mul(input,expected);
-            l->apply(input,actual,nullptr);
+            if(mode==PressureMode::mixed) {
+                vector<float> single(input.begin(),input.begin()+l->A.rows.n),out;
+                l->apply(single,out,nullptr);
+                actual.assign(out.begin(),out.end());
+                check(l->p32.size()==l->P.val.size() && l->r32.size()==l->R.val.size(),
+                      "mixed transfer dimensions");
+            } else l->apply(input,actual,nullptr);
+            for(int i=0;i<l->P.rows.n;i++) {
+                int width=l->P.ptr[i+1]-l->P.ptr[i];
+                check(width>0 && width<=cap,"AMG row exceeds requested interpolation cap");
+            }
             double error=0;
             for(int i=0;i<l->A.rows.n;i++) {
                 check(std::isfinite(actual[i]),"nonfinite smoother action");
                 error=std::max(error,std::abs(actual[i]-expected[i]));
             }
-            check(global(error,MPI_MAX)<1.e-11,"smoother differs from full CSR");
+            double tolerance=mode==PressureMode::mixed?2.e-5:1.e-11;
+            check(global(error,MPI_MAX)<tolerance,"smoother differs from full CSR");
         }
         // The first Galerkin product is intentionally lagged during pass 2.
         Level *first=pass==2?pcg.root.coarse.get():&pcg.root;
@@ -73,15 +88,29 @@ void test(int active,PressureMode mode) {
         Vec rhs,x;
         a.mul(exact,rhs);
         PressureStats stats;
-        SolveInfo z=pcg.solve(a,rhs,x,1.e-10,150,pass%2?&stats:nullptr);
+        SolveInfo z=pcg.solve(a,rhs,x,1.e-10,150,pass%2?&stats:nullptr,pass!=1);
         check(z.rel<1.01e-10,"true residual missed tolerance");
         // Correction reuses the halo left by the last true residual.
         Vec copy(x.begin(),x.begin()+layout.n);
         a.halo.sync(copy);
         check(copy==x,"stale pressure ghost values");
+        Vec ax;
+        a.mul(copy,ax);
+        for(int i=0;i<layout.n;i++) ax[i]=rhs[i]-ax[i];
+        double independent=std::sqrt(dot(ax,ax,layout.n)/dot(rhs,rhs,layout.n));
+        check(std::abs(independent-z.rel)<1.e-14,"reported residual differs from FP64 CSR");
+        if(compact_schur(mode)) {
+            // Both the reused and separately refreshed products must match
+            // the latest S, even when the preconditioner has older values.
+            auto& d=pcg.root.fp64;
+            pcg.root.packed.mul(a,pass==1?pcg.current_coeff:d.coeff,
+                                pass==1?pcg.current_diag:d.diag,exact,ax,nullptr);
+            for(int i=0;i<layout.n;i++)
+                check(std::abs(ax[i]-rhs[i])<1.e-12,"packed Schur action mismatch");
+        }
         for(int i=0;i<layout.n;i++) x[i]-=exact[i];
         check(std::sqrt(dot(x,x,layout.n)/dot(exact,exact,layout.n))<1.e-8,"solution mismatch");
-        if(!rank) std::cout<<"mode="<<int(mode)<<" active="<<active<<" pass="<<pass<<" pcg="<<z.it
+        if(!rank) std::cout<<"mode="<<int(mode)<<" cap="<<cap<<" active="<<active<<" pass="<<pass<<" pcg="<<z.it
                            <<" relative residual="<<z.rel<<std::endl;
     }
     Vec zero(layout.n),x(a.halo.width(),1.);
@@ -98,10 +127,12 @@ int main(int argc,char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD,&dist::rank);
     try {
         using Mode=dist::PressureMode;
-        for(Mode mode:{Mode::baseline,Mode::overlap,Mode::compact}) {
+        for(Mode mode:{Mode::baseline,Mode::overlap,Mode::compact,Mode::schur,Mode::mixed}) {
             dist::test(dist::size,mode);
             if(dist::size>1) dist::test(dist::size-1,mode);
         }
+        dist::test(dist::size,Mode::mixed,3);
+        dist::test(dist::size,Mode::mixed,2);
         if(!dist::rank) std::cout<<"All pressure modes passed."<<std::endl;
     } catch(const std::exception& e) {
         std::cerr<<"AMG verification failed on rank "<<dist::rank<<" "<<e.what()<<std::endl;

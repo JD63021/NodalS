@@ -9,6 +9,7 @@
 #include <memory>
 #include <stdexcept>
 #include <vector>
+#include <type_traits>
 
 namespace dist {
 using std::vector;
@@ -99,6 +100,7 @@ struct Halo {
     Ids ghosts, export_ids;
     Exchange plan;
     mutable Vec buf;
+    mutable vector<float> buf32;
     Halo()=default;
     Halo(Layout l,const Ids& global_columns):own(l) {
         for(int g:global_columns) if(!l.owns(g)) ghosts.push_back(g);
@@ -124,10 +126,15 @@ struct Halo {
     }
     int gid(int j) const {return j<own.n?own.first+j:ghosts[j-own.n];}
     // x storage is [owned, ghost]. Reuse send buffers on every Krylov step.
-    int post(Vec& x) const {
+    template<class T> int pack_and_post(vector<T>& x,vector<T>& send) const {
         x.resize(width());
-        for(size_t j=0;j<export_ids.size();j++) buf[j]=x[export_ids[j]];
-        return plan.post(buf.data(),ghosts.empty()?nullptr:x.data()+own.n);
+        for(size_t j=0;j<export_ids.size();j++) send[j]=x[export_ids[j]];
+        return plan.post(send.data(),ghosts.empty()?nullptr:x.data()+own.n);
+    }
+    int post(Vec& x) const {return pack_and_post(x,buf);}
+    int post(vector<float>& x) const {
+        buf32.resize(export_ids.size());
+        return pack_and_post(x,buf32);
     }
     void sync(Vec& x) const {
         plan.wait(post(x));

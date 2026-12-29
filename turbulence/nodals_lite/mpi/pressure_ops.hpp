@@ -2,7 +2,13 @@
 #include "distributed.hpp"
 
 namespace dist {
-enum class PressureMode { baseline, overlap, compact };
+enum class PressureMode { baseline, overlap, compact, schur, mixed };
+inline bool compact_schur(PressureMode mode) {
+    return mode==PressureMode::schur || mode==PressureMode::mixed;
+}
+inline bool compact_amg(PressureMode mode) {
+    return mode==PressureMode::compact || compact_schur(mode);
+}
 
 // Rank-local times are accumulated without introducing synchronization
 // inside the V-cycle. Post includes resizing, packing and posting requests.
@@ -10,7 +16,8 @@ struct PressureStats {
     double cycle=0,spmv=0,dots=0,check=0;
     double post=0,wait=0,coarse_mpi=0,correction_mpi=0;
 };
-inline int post_pressure(const Halo& h,Vec& x,PressureStats* stats) {
+template<class T>
+inline int post_pressure(const Halo& h,vector<T>& x,PressureStats* stats) {
     double t=stats?MPI_Wtime():0.;
     int count=h.post(x);
     if(stats) stats->post+=MPI_Wtime()-t;
@@ -38,11 +45,16 @@ struct PressureRows {
     }
     void mul(const Matrix& a,Vec& x,Vec& y,bool overlap,PressureStats* stats) const {
         if(!overlap && !stats) {a.mul(x,y);return;}
+        mul(a,a.val,x,y,overlap,stats);
+    }
+    template<class T>
+    void mul(const Matrix& a,const vector<T>& values,vector<T>& x,vector<T>& y,
+             bool overlap,PressureStats* stats) const {
         int count=post_pressure(a.halo,x,stats);
         y.resize(a.rows.n);
         auto apply=[&](int i) {
-            double sum=0;
-            for(int k=a.ptr[i];k<a.ptr[i+1];k++) sum+=a.val[k]*x[a.col[k]];
+            T sum=0;
+            for(int k=a.ptr[i];k<a.ptr[i+1];k++) sum+=values[k]*x[a.col[k]];
             y[i]=sum;
         };
         if(overlap) for(int i:interior) apply(i);
@@ -55,14 +67,17 @@ struct PressureRows {
     }
 };
 
-// Only the AMG smoother uses this representation. The Schur and Galerkin
-// matrices are symmetric by construction. Mirror each owned upper entry
-// within this rank, retaining every off-rank coefficient in its original row.
-// All arithmetic remains FP64. PCG and the true residual use full CSR.
+// A single index pattern serves both the FP64 Krylov product and the
+// smoother. Mirror local upper entries only. Keep every off-rank entry.
+template<class T> struct PackedValues {
+    vector<T> local,remote;
+};
 struct SymmetricSweep {
     Ids ptr,cols,remote_ptr,remote_cols;
-    Vec values,remote_values;
-    void update(const Matrix& a,bool build) {
+    template<class T>
+    void update(const Matrix& a,bool build,PackedValues<T>& v,Vec* diagonal=nullptr) {
+        auto& values=v.local;
+        auto& remote_values=v.remote;
         const int n=a.rows.n;
         if(build) {
             ptr.assign(n+1,0);
@@ -77,9 +92,12 @@ struct SymmetricSweep {
                 ptr[i+1]=ptr[i]+local;
                 remote_ptr[i+1]=remote_ptr[i]+remote;
             }
-            cols.resize(ptr.back()); values.resize(ptr.back());
-            remote_cols.resize(remote_ptr.back()); remote_values.resize(remote_ptr.back());
+            cols.resize(ptr.back());
+            remote_cols.resize(remote_ptr.back());
         }
+        values.resize(ptr.back());
+        remote_values.resize(remote_ptr.back());
+        if(diagonal) diagonal->resize(n);
         int l=0,r=0;
         for(int i=0;i<n;i++) for(int k=a.ptr[i];k<a.ptr[i+1];k++) {
             int j=a.col[k];
@@ -89,27 +107,31 @@ struct SymmetricSweep {
             } else if(j>i) {
                 if(build) cols[l]=j;
                 values[l++]=a.val[k];
-            }
+            } else if(diagonal) (*diagonal)[i]=a.val[k];
         }
     }
-    void mul(const Matrix& a,const Vec& diag,Vec& x,Vec& y,PressureStats* stats) const {
+    template<class T>
+    void mul(const Matrix& a,const PackedValues<T>& v,const vector<T>& diag,
+             vector<T>& x,vector<T>& y,PressureStats* stats) const {
+        const auto& values=v.local;
+        const auto& remote_values=v.remote;
         const int n=a.rows.n;
         int count=post_pressure(a.halo,x,stats);
         y.resize(n);
         for(int i=0;i<n;i++) y[i]=diag[i]*x[i];
         for(int i=0;i<n;i++) {
-            double sum=y[i],xi=x[i];
+            T sum=y[i],xi=x[i];
             for(int k=ptr[i];k<ptr[i+1];k++) {
                 int j=cols[k];
-                double v=values[k];
-                sum+=v*x[j];
-                y[j]+=v*xi;
+                T coeff=values[k];
+                sum+=coeff*x[j];
+                y[j]+=coeff*xi;
             }
             y[i]=sum;
         }
         wait_pressure(a.halo,count,stats);
         if(!remote_values.empty()) for(int i=0;i<n;i++) {
-            double sum=y[i];
+            T sum=y[i];
             for(int k=remote_ptr[i];k<remote_ptr[i+1];k++) sum+=remote_values[k]*x[remote_cols[k]];
             y[i]=sum;
         }

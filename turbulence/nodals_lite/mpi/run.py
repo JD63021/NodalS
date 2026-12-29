@@ -91,7 +91,8 @@ def memory_table(rows):
     print("Prep peak is the separate Python launcher's peak RSS through mesh preparation.")
 
 
-PRESSURE_MODES = ("baseline", "overlap", "compact")
+ORIGINAL_MODES = ("baseline", "overlap", "compact")
+PRESSURE_MODES = ORIGINAL_MODES + ("schur", "mixed")
 
 
 def pressure_details(history, sizes):
@@ -109,17 +110,20 @@ def pressure_details(history, sizes):
         key = f"pr_l{i}"
         levels.append(dict(rows=n, nnz=int(history[0][key+"_nnz"]),
                            stored=int(history[0][key+"_stored"]),
+                           p_nnz=int(history[0][key+"_p_nnz"]),
                            ghosts=int(history[0][key+"_ghosts"]),
                            mean_ms=mean_ms(key+"_s"), wait_ms=mean_ms(key+"_wait_s")))
     print("Pressure breakdown in ms per outer iteration, averaged over ranks")
     print("   PCG    Correct   V-cycle   Schur mv   True check   Post    Wait    Dots  Coarse MPI  Corr MPI")
     print(" ".join(f"{times[k]:{w}.3f}" for k,w in zip(fields,(7,9,9,10,12,6,7,7,11,9))))
     print("MPI times are included in the operations above. Wait measures exposed halo wait.")
-    print("Level     Rows       A nnz      Stored      Ghosts   ms/cycle   wait/cycle")
+    complexity = sum(level["nnz"] for level in levels)/levels[0]["nnz"]
+    print(f"AMG operator complexity {complexity:.3f} (total A entries / fine A entries)")
+    print("Level     Rows       A nnz      Stored       P nnz      Ghosts   ms/cycle   wait/cycle")
     for i, level in enumerate(levels):
         print(f"{i:5d} {level['rows']:8d} {level['nnz']:11d} {level['stored']:11d} "
-              f"{level['ghosts']:11d} {level['mean_ms']*factor:10.4f} {level['wait_ms']*factor:12.4f}")
-    return dict(rank_mean_ms=times, levels=levels,
+              f"{level['p_nnz']:11d} {level['ghosts']:11d} {level['mean_ms']*factor:10.4f} {level['wait_ms']*factor:12.4f}")
+    return dict(rank_mean_ms=times, levels=levels, operator_complexity=complexity,
                 ms_per_cycle=times["cycle"]*factor if count else None)
 
 
@@ -129,7 +133,10 @@ def run(c):
     profile = c.setdefault("pressure_profile", False)
     if mode not in PRESSURE_MODES or type(profile) is not bool:
         raise ValueError("Invalid pressure_mode or pressure_profile")
-    print(f"Pressure mode {mode}, profiling {profile}", flush=True)
+    interp = c.setdefault("amg_interp_max", 4)
+    if type(interp) is not int or interp not in range(1,5):
+        raise ValueError("amg_interp_max must be an integer between 1 and 4")
+    print(f"Pressure mode {mode}, interpolation cap {interp}, profiling {profile}", flush=True)
     fgs = c["scalar_solver"] == "fgs-fixed"
     ranks = c["ranks"]
     binary = LIB / "nodals_mpi"
@@ -164,7 +171,7 @@ def run(c):
               f"{100*overhead:.1f}% additional interface cells, setup {prepare_time:.2f} s",flush=True)
         cmd = [os.environ.get("MPIEXEC","mpiexec"),
                *shlex.split(os.environ.get("MPIEXEC_FLAGS","")), "-n",str(ranks),str(binary),str(tmp)]
-        cmd.extend(["--pressure-mode",mode])
+        cmd.extend(["--pressure-mode",mode,"--amg-interp-max",str(interp)])
         if profile:
             cmd.append("--pressure-profile")
         if memory is not None:
@@ -192,7 +199,7 @@ def run(c):
                         row = json.loads(line[5:])
                         history.append(row)
                         if row["it"] == 1:
-                            if "pcg_s" not in row or (profile and "pr_pcg_s" not in row):
+                            if row.get("amg_interp_max") != interp or (profile and "pr_l0_p_nnz" not in row):
                                 raise RuntimeError("Old MPI executable. Rebuild with bash mpi/build.sh")
                             base = np.array([row["base_mom"],row["base_cont"]])
                         if row["checkpoint"] or row["vtu"]:
@@ -227,6 +234,8 @@ def run(c):
                   mpi_setup_seconds=setup, total_seconds=time.perf_counter()-start,
                   mean_ms=1000*float(times.mean()), median_ms=1000*float(np.median(times)),
                   total_pcg=sum(r["pcg"] for r in history),
+                  pressure_target=c["pressure_rtol"],
+                  pressure_worst_rtol=max(r["pressure_true_rtol"] for r in history),
                   pressure_misses=sum(r["pressure_true_rtol"]>c["pressure_rtol"] for r in history),
                   scalar_solver=c["scalar_solver"], sweep_order=c["sweep_order"],
                   scalar_misses=None if fgs else sum(r[s+"_true_rtol"]>c["scalar_rtol"]
@@ -261,6 +270,8 @@ def main():
     p.add_argument("--momentum-refresh-every",type=int)
     p.add_argument("--memory",action="store_true",help="Report host, Python and MPI memory in MiB")
     p.add_argument("--pressure-mode",choices=PRESSURE_MODES)
+    p.add_argument("--amg-interp-max",type=int,choices=range(1,5),
+                   help="Maximum entries per prolongation row including the home aggregate")
     p.add_argument("--pressure-profile",action="store_true",help="Measure PCG, MPI and each AMG level")
     p.add_argument("--steps",type=int,help="Override the case and run this many fixed iterations")
     p.add_argument("--output")
@@ -273,6 +284,8 @@ def main():
         c["measure_memory"] = True
     if a.pressure_mode:
         c["pressure_mode"] = a.pressure_mode
+    if a.amg_interp_max is not None:
+        c["amg_interp_max"] = a.amg_interp_max
     if a.pressure_profile:
         c["pressure_profile"] = True
     c.setdefault("ranks",4)

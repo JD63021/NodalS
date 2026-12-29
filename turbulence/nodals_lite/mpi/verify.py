@@ -25,11 +25,12 @@ def compare(a, b, limit):
                 raise RuntimeError(f"{k} rank or baseline discrepancy")
 
 
-def launch(case, tmp, ranks, steps, restart=None, pressure_mode=None):
+def launch(case, tmp, ranks, steps, restart=None, pressure_mode=None, interp_max=4):
     args = [sys.executable, str(ROOT/"mpi/run.py"), str(case), "--ranks", str(ranks),
             "--steps", str(steps), "--output", str(tmp), "--vtu-every", str(steps)]
     if pressure_mode:
-        args.extend(["--pressure-mode",pressure_mode,"--pressure-profile"])
+        args.extend(["--pressure-mode",pressure_mode,"--pressure-profile",
+                     "--amg-interp-max",str(interp_max)])
     if restart:
         args.extend(["--restart", str(restart)])
     subprocess.run(args,check=True)
@@ -50,6 +51,15 @@ def launch(case, tmp, ranks, steps, restart=None, pressure_mode=None):
         levels = result["pressure_profile"]["levels"]
         if [l["rows"] for l in levels] != result["amg_levels"]:
             raise RuntimeError("Incomplete pressure level profile")
+        if result["amg_interp_max"] != interp_max:
+            raise RuntimeError("Wrong interpolation cap")
+        if result["amg_fp32"] != (pressure_mode == "mixed" and len(levels)>1):
+            raise RuntimeError("Wrong V-cycle precision")
+        if result["schur_packed"] != (pressure_mode in ("schur","mixed") and len(levels)>1):
+            raise RuntimeError("Wrong Schur operator")
+        for level in levels[:-1]:
+            if not level["rows"] <= level["p_nnz"] <= interp_max*level["rows"]:
+                raise RuntimeError("Invalid prolongation count")
         for level in levels:
             if not 0 < level["stored"] <= level["nnz"]:
                 raise RuntimeError("Invalid pressure operator storage count")
@@ -104,10 +114,21 @@ def main():
         print("One vs multiple ranks")
         compare(one,many,rank_limit)
         if args.pressure:
-            for mode in ("overlap","compact"):
+            for mode in ("overlap","compact","schur","mixed"):
                 other = launch(case,out,args.ranks,args.steps,pressure_mode=mode)
                 print(f"Baseline vs {mode} on {args.ranks} ranks")
                 compare(many,other,1.e-5)
+            # Narrow interpolation can change iteration counts on loose solves.
+            # Check the true residuals and compare fields at a tight tolerance.
+            tight = out/"transfer.case"
+            tight_cfg = json.loads(case.read_text())
+            tight_cfg.update(pressure_rtol=1.e-8, pressure_maxiter=300)
+            tight.write_text(json.dumps(tight_cfg))
+            count = min(3,args.steps)
+            full = launch(tight,out,args.ranks,count,pressure_mode="compact")
+            narrow = launch(tight,out,args.ranks,count,pressure_mode="mixed",interp_max=3)
+            print("FP64 compact vs mixed with interpolation cap 3 at tight pressure tolerance")
+            compare(full,narrow,1.e-5)
         if args.reference:
             print("M5 vs MPI")
             compare(args.reference,many,1.e-5)

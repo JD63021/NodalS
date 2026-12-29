@@ -126,10 +126,11 @@ void pressure_report(Record& log,const Level& root,const PressureStats& stats,
         if(first) {
             values.push_back(double(l->A.val.size()));
             double stored=double(l->A.val.size());
-            if(l->coarse && l->mode==PressureMode::compact)
-                stored=double(l->packed.values.size()+l->packed.remote_values.size()+l->diag.size());
+            if(l->coarse && compact_amg(l->mode))
+                stored=double(l->packed.cols.size()+l->packed.remote_cols.size()+l->fp64.diag.size());
             values.push_back(stored);
             values.push_back(double(l->A.halo.ghosts.size()));
+            values.push_back(double(l->P.val.size()));
         }
     }
     reduce(values.data(),int(values.size()));
@@ -146,11 +147,12 @@ void pressure_report(Record& log,const Level& root,const PressureStats& stats,
             log.put((key+"_nnz").c_str(),values[i++]);
             log.put((key+"_stored").c_str(),values[i++]);
             log.put((key+"_ghosts").c_str(),values[i++]);
+            log.put((key+"_p_nnz").c_str(),values[i++]);
         }
     }
 }
 
-int run(const std::string& dir,bool memory,PressureMode mode,bool profile) {
+int run(const std::string& dir,bool memory,PressureMode mode,bool profile,int interp_max) {
     if(memory) memory_sample("mpi_init");
     double start=MPI_Wtime();
     Mesh h;
@@ -161,6 +163,7 @@ int run(const std::string& dir,bool memory,PressureMode mode,bool profile) {
     Simple solver;
     Transport transport;
     solver.pcg.root.mode=mode;
+    solver.pcg.root.interp_max=interp_max;
     solver.init(h,cfg);
     if(!cfg.restart) h.project(1.);
     auto& pressure=solver.pcg;
@@ -198,7 +201,8 @@ int run(const std::string& dir,bool memory,PressureMode mode,bool profile) {
         PressureStats detail;
         PressureStats* stats=profile?&detail:nullptr;
         double c=MPI_Wtime();
-        auto ps=pressure.solve(schur.S,solver.rhs,solver.dp,cfg.ptol,cfg.pcap,stats);
+        auto ps=pressure.solve(schur.S,solver.rhs,solver.dp,cfg.ptol,cfg.pcap,
+                               stats,refresh || cfg.refresh_fine);
         double solved=MPI_Wtime();
         double flow=solver.correct(h,cfg,stats);
         double d=MPI_Wtime();
@@ -230,6 +234,9 @@ int run(const std::string& dir,bool memory,PressureMode mode,bool profile) {
         log.put("assembly_avx2",avx2);
         log.put("momentum_refresh",int(update));
         log.put("amg_refresh",int(refresh));
+        log.put("amg_interp_max",interp_max);
+        log.put("amg_fp32",int(mode==PressureMode::mixed && bool(pressure.root.coarse)));
+        log.put("schur_packed",int(compact_schur(mode) && bool(pressure.root.coarse)));
         log.put("amg_fine_only",int(!refresh && cfg.refresh_fine));
         log.put("momentum_sweeps",cfg.sweeps);
         if(step==1 && !rank) {
@@ -294,19 +301,27 @@ int main(int argc,char** argv) {
         dist::require(argc>=2,"expected prepared partition directory");
         bool memory=false,profile=false;
         auto mode=dist::PressureMode::baseline;
+        int interp_max=4;
         for(int i=2;i<argc;i++) {
             std::string arg=argv[i];
             if(arg=="--memory") memory=true;
             else if(arg=="--pressure-profile") profile=true;
-            else if(arg=="--pressure-mode" && i+1<argc) {
+            else if(arg=="--amg-interp-max" && i+1<argc) {
+                std::string value=argv[++i];
+                dist::require(value.size()==1 && value[0]>='1' && value[0]<='4',
+                              "expected AMG interpolation cap between 1 and 4");
+                interp_max=value[0]-'0';
+            } else if(arg=="--pressure-mode" && i+1<argc) {
                 std::string choice=argv[++i];
                 if(choice=="baseline") mode=dist::PressureMode::baseline;
                 else if(choice=="overlap") mode=dist::PressureMode::overlap;
                 else if(choice=="compact") mode=dist::PressureMode::compact;
+                else if(choice=="schur") mode=dist::PressureMode::schur;
+                else if(choice=="mixed") mode=dist::PressureMode::mixed;
                 else throw std::runtime_error("unknown pressure mode");
             } else throw std::runtime_error("unknown worker argument "+arg);
         }
-        dist::run(argv[1],memory,mode,profile);
+        dist::run(argv[1],memory,mode,profile,interp_max);
     } catch(const std::exception& e) {
         std::cerr<<"NodalS MPI rank "<<dist::rank<<": "<<e.what()<<std::endl;
         MPI_Abort(MPI_COMM_WORLD,1);

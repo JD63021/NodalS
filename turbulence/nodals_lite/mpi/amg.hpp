@@ -10,6 +10,16 @@ inline uint32_t priority(uint32_t x) {
     return x^(x>>16);
 }
 
+template<class T> struct CycleData {
+    vector<T> diag,weight,b,x,residual,tmp;
+    PackedValues<T> coeff;
+    void resize(int n) {
+        b.resize(n);
+        x.resize(n);
+        residual.resize(n);
+    }
+};
+
 struct Level {
     Matrix A,P,R,AP;
     PressureMode mode=PressureMode::baseline;
@@ -17,7 +27,12 @@ struct Level {
     SymmetricSweep packed;
     double self_seconds=0,wait_seconds=0;
     Product ap,rap;
-    Vec diag,weight,b,x,residual,tmp,dense,work;
+    CycleData<double> fp64;
+    CycleData<float> fp32;
+    vector<float> p32,r32;
+    Vec dense,work;
+    bool finest=true;
+    int interp_max=4;
     std::unique_ptr<Level> coarse;
     int sweeps=2;
     double omega=1;
@@ -25,6 +40,9 @@ struct Level {
     // Parallel maximal independent set on the symmetric strength graph.
     // Non-seeds join their strongest adjacent seed, including remote ones.
     Ids interpolation(Ids ids) {
+        const auto& diag=fp64.diag;
+        const auto& weight=fp64.weight;
+        require(interp_max>=1 && interp_max<=4,"invalid AMG interpolation cap");
         int n=A.rows.n;
         A.halo.sync_items(ids);
         Vec peak(n);
@@ -112,7 +130,7 @@ struct Level {
                 else if(used && entries[used-1].first==e.first) entries[used-1].second+=e.second;
                 else entries[used++]=e;
             }
-            int keep=std::min(3,used);
+            int keep=std::min(interp_max-1,used);
             std::partial_sort(entries.begin(),entries.begin()+keep,entries.begin()+used,
                 [](Pair a,Pair b) {
                     auto v=std::abs(a.second),w=std::abs(b.second);
@@ -149,12 +167,14 @@ struct Level {
         }
     }
     void update_smoother(bool build=false) {
-        int n=A.rows.n;
+        const int n=A.rows.n;
+        const bool mixed=mode==PressureMode::mixed;
+        auto& diag=fp64.diag;
+        auto& weight=fp64.weight;
         diag.resize(n);
         weight.resize(n);
-        b.resize(n);
-        x.resize(n);
-        residual.resize(n);
+        if(!mixed || finest) fp64.resize(n);
+        if(mixed) fp32.resize(n);
         for(int i=0;i<n;i++) {
             double d=0,l1=0;
             for(int k=A.ptr[i];k<A.ptr[i+1];k++) {
@@ -167,7 +187,23 @@ struct Level {
         }
         if(build && mode!=PressureMode::baseline) rows.build(A);
         if(A.rows.total<=80) {factor();return;}
-        if(mode==PressureMode::compact) packed.update(A,build);
+        if(!compact_amg(mode)) return;
+        // Mixed mode shares the fine index graph with the FP64 PCG product.
+        // Coarse smoothers only need one packed copy, in their cycle precision.
+        if(!mixed || finest) packed.update(A,build,fp64.coeff);
+        if(mixed) {
+            fp32.diag.assign(diag.begin(),diag.end());
+            fp32.weight.assign(weight.begin(),weight.end());
+            for(int i=0;i<n;i++)
+                require(fp32.diag[i]>0 && std::isfinite(fp32.diag[i]) &&
+                        fp32.weight[i]>0 && std::isfinite(fp32.weight[i]),
+                        "AMG scale outside FP32 range, use schur mode");
+            if(finest) {
+                const auto& v=fp64.coeff;
+                fp32.coeff.local.assign(v.local.begin(),v.local.end());
+                fp32.coeff.remote.assign(v.remote.begin(),v.remote.end());
+            } else packed.update(A,build,fp32.coeff);
+        }
     }
     void update(bool build,const Ids& original={}) {
         update_smoother(build);
@@ -180,7 +216,15 @@ struct Level {
                 prolong.build(P);
                 restrict_rows.build(R);
             }
+            if(mode==PressureMode::mixed) {
+                // Transfers are frozen across numeric refreshes. P and its
+                // transpose are cast once from matching FP64 entries.
+                p32.assign(P.val.begin(),P.val.end());
+                r32.assign(R.val.begin(),R.val.end());
+            }
             coarse=std::make_unique<Level>();
+            coarse->finest=false;
+            coarse->interp_max=interp_max;
             coarse->mode=mode;
             coarse->sweeps=sweeps;
             coarse->omega=omega;
@@ -191,11 +235,36 @@ struct Level {
         rap.update(R,AP,coarse->A);
         coarse->update(build,seeds);
     }
-    void apply(Vec& in,Vec& out,PressureStats* stats) const {
-        if(mode==PressureMode::compact) packed.mul(A,diag,in,out,stats);
-        else rows.mul(A,in,out,mode==PressureMode::overlap,stats);
+    template<class T> CycleData<T>& data() {
+        if constexpr(std::is_same_v<T,float>) return fp32;
+        else return fp64;
     }
+    template<class T>
+    void apply(vector<T>& in,vector<T>& out,PressureStats* stats) {
+        auto& buf=data<T>();
+        if constexpr(std::is_same_v<T,float>) {
+            packed.mul(A,buf.coeff,buf.diag,in,out,stats);
+        } else {
+            if(compact_amg(mode)) packed.mul(A,buf.coeff,buf.diag,in,out,stats);
+            else rows.mul(A,in,out,mode==PressureMode::overlap,stats);
+        }
+    }
+    // Convert only at the boundary of a V-cycle. All outer residuals,
+    // reductions and directions remain double. A terminal root stays FP64.
     void cycle(PressureStats* stats=nullptr) {
+        if(mode==PressureMode::mixed && coarse) {
+            std::copy_n(fp64.b.begin(),A.rows.n,fp32.b.begin());
+            cycle_impl<float>(stats);
+            std::copy_n(fp32.x.begin(),A.rows.n,fp64.x.begin());
+        } else cycle_impl<double>(stats);
+    }
+    template<class T> void cycle_impl(PressureStats* stats) {
+        auto& buf=data<T>();
+        auto& b=buf.b;
+        auto& x=buf.x;
+        auto& weight=buf.weight;
+        auto& residual=buf.residual;
+        auto& tmp=buf.tmp;
         int n=A.rows.n;
         const bool overlap=mode!=PressureMode::baseline;
         double start=stats?MPI_Wtime():0.,wait_before=stats?stats->wait:0.;
@@ -226,14 +295,19 @@ struct Level {
                 if(pass<sweeps) x[i]+=weight[i]*residual[i];
             }
         }
-        restrict_rows.mul(R,residual,coarse->b,overlap,stats);
+        auto& child=coarse->data<T>();
+        if constexpr(std::is_same_v<T,float>)
+            restrict_rows.mul(R,r32,residual,child.b,true,stats);
+        else restrict_rows.mul(R,residual,child.b,overlap,stats);
         if(stats) {
             self_seconds+=MPI_Wtime()-start;
             wait_seconds+=stats->wait-wait_before;
         }
-        coarse->cycle(stats);
+        coarse->cycle_impl<T>(stats);
         if(stats) {start=MPI_Wtime();wait_before=stats->wait;}
-        prolong.mul(P,coarse->x,tmp,overlap,stats);
+        if constexpr(std::is_same_v<T,float>)
+            prolong.mul(P,p32,child.x,tmp,true,stats);
+        else prolong.mul(P,child.x,tmp,overlap,stats);
         for(int i=0;i<n;i++) x[i]+=tmp[i];
         for(int pass=0;pass<sweeps;pass++) {
             apply(x,tmp,stats);
@@ -250,6 +324,10 @@ struct SolveInfo {int it=0; double rel=0;};
 struct Pressure {
     Level root;
     Vec r,q,aq;
+    // When the fine AMG operator is lagged, only its index graph is
+    // reusable in PCG. These buffers stay empty for per-step refresh.
+    PackedValues<double> current_coeff;
+    Vec current_diag;
     void refresh(const Matrix& s,const Ids& indices,bool build) {
         if(build) root.A=s;
         else root.A.val=s.val;
@@ -262,8 +340,9 @@ struct Pressure {
         root.update_smoother();
     }
     SolveInfo solve(const Matrix& s,const Vec& rhs,Vec& dp,double tol,int cap,
-                    PressureStats* stats=nullptr) {
+                    PressureStats* stats=nullptr,bool fine_current=false) {
         const bool fast=root.mode!=PressureMode::baseline;
+        const bool packed=compact_schur(root.mode) && bool(root.coarse);
         const int n=s.rows.n;
         if(stats) {
             *stats={};
@@ -271,7 +350,7 @@ struct Pressure {
         }
         // The hierarchy owns its RHS throughout the cycle. The optimized
         // path updates it in place and avoids copying it on every iteration.
-        Vec& residual=fast?root.b:r;
+        Vec& residual=fast?root.fp64.b:r;
         residual=rhs;
         dp.assign(n,0.);
         auto sum=[&](double local) {
@@ -292,26 +371,31 @@ struct Pressure {
             if(fast) dp.resize(s.halo.width(),0.);
             return {};
         }
+        if(packed && !fine_current)
+            root.packed.update(s,false,current_coeff,&current_diag);
+        const auto& coeff=fine_current?root.fp64.coeff:current_coeff;
+        const auto& diag=fine_current?root.fp64.diag:current_diag;
         int it=0;
         while(it<cap) {
             double t=stats?MPI_Wtime():0.;
-            if(!fast) root.b=residual;
+            if(!fast) root.fp64.b=residual;
             root.cycle(stats);
             if(stats) stats->cycle+=MPI_Wtime()-t;
-            double rho=inner(residual,root.x);
+            double rho=inner(residual,root.fp64.x);
             require(rho>0 && std::isfinite(rho),"nonpositive AMG-PCG inner product");
             if(!it && fast) {
                 q.resize(n);
-                std::copy_n(root.x.begin(),n,q.begin());
+                std::copy_n(root.fp64.x.begin(),n,q.begin());
             } else {
                 if(!it) q.assign(n,0.);
                 double beta=it?rho/old:0;
-                for(int i=0;i<n;i++) q[i]=root.x[i]+beta*q[i];
+                for(int i=0;i<n;i++) q[i]=root.fp64.x[i]+beta*q[i];
             }
             t=stats?MPI_Wtime():0.;
             // The fine preconditioner and S share a fixed graph, even when
             // fine coefficients are lagged. Always use the current S values.
-            root.rows.mul(s,q,aq,fast,stats);
+            if(packed) root.packed.mul(s,coeff,diag,q,aq,stats);
+            else root.rows.mul(s,q,aq,fast,stats);
             if(stats) stats->spmv+=MPI_Wtime()-t;
             double den=inner(q,aq);
             require(den>0 && std::isfinite(den),"nonpositive pressure curvature");
