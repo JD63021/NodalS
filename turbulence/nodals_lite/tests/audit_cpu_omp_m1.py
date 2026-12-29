@@ -3,7 +3,6 @@
 import argparse, ctypes as ct, json, os, subprocess, sys, time
 from pathlib import Path
 import numpy as np
-from scipy.sparse import coo_matrix, bmat
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT/'build/cpu_omp_m1'
@@ -34,6 +33,7 @@ def mesh(nx,ny,nz,ratio):
     return np.ascontiguousarray(X),np.ascontiguousarray(np.c_[E,mask],dtype=np.int32)
 
 def worker(a):
+    from scipy.sparse import coo_matrix, bmat
     X,cells=mesh(a.nx,a.ny,a.nz,a.grading); E=cells[:,:4]; n=len(X); ne=len(E)
     nwall=sum(np.count_nonzero(cells[:,4]&(1<<j)) for j in range(4))
     p=coo_matrix((np.ones(ne*16), (np.repeat(E,4,axis=1).ravel(),np.tile(E,(1,4)).ravel())),shape=(n,n)).tocsr();p.data[:]=0

@@ -4,10 +4,10 @@ This experimental backend runs steady, incompressible tetrahedral SST RANS with 
 
 ## Build and run
 
-On Ubuntu, install a C++17 compiler, an MPI implementation with development headers, Python 3, NumPy and SciPy. The following commands assume Open MPI. Run them from the repository root.
+On Ubuntu, install a C++17 compiler, an MPI implementation with development headers, Python 3 and NumPy. The MPI runner and scaling benchmark do not require SciPy. The following commands assume Open MPI. Run them from the repository root.
 
 ```bash
-sudo apt-get install build-essential openmpi-bin libopenmpi-dev python3-numpy python3-scipy
+sudo apt-get install build-essential openmpi-bin libopenmpi-dev python3-numpy
 cd turbulence/nodals_lite
 NATIVE=1 bash mpi/build.sh
 export MPIEXEC_FLAGS="--map-by core --bind-to core"

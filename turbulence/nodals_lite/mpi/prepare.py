@@ -4,7 +4,6 @@ import json
 import os
 import sys
 import numpy as np
-from scipy.sparse import coo_matrix
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "build/cpu_mpi"
@@ -102,14 +101,19 @@ def bisect(x, e, mask, ranks):
 
 
 def coloring(e, inlet):
-    # Match the baseline greedy global order on all non-inlet nodes.
+    # Greedy global order only needs the lower-numbered endpoint of each
+    # tetrahedron edge. Shared edges may repeat without changing the set.
     n = len(inlet)
-    a = coo_matrix((np.ones(16*len(e), bool),
-                    (np.repeat(e, 4, 1).ravel(), np.tile(e, (1,4)).ravel())),
-                   shape=(n,n)).tocsr()
+    nodes = np.sort(e, axis=1)
+    hi, lo = np.tril_indices(4, k=-1)
+    rows = nodes[:, hi].ravel()
+    offsets = np.empty(n + 1, dtype=np.int64)
+    offsets[0] = 0
+    np.cumsum(np.bincount(rows, minlength=n), out=offsets[1:])
+    neighbors = nodes[:, lo].ravel()[np.argsort(rows, kind="stable")]
     col = np.full(n, -1, np.int32)
     for i in np.flatnonzero(~inlet):
-        used = set(col[a.indices[a.indptr[i]:a.indptr[i+1]]])
+        used = set(col[neighbors[offsets[i]:offsets[i+1]]])
         j = 0
         while j in used:
             j += 1
