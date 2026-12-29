@@ -96,6 +96,12 @@ int run(const std::string& dir) {
     auto& schur=solver.schur;
     std::array<double,2> base{};
     double setup=global(MPI_Wtime()-start,MPI_MAX);
+#ifdef NODALS_MPI_AVX2
+    constexpr int avx2=1;
+#else
+    constexpr int avx2=0;
+#endif
+    if(!rank) std::cout<<(avx2?"AVX2 assembly (4 SST / 8 BF3 cells)":"Portable assembly")<<std::endl;
     if(!rank) std::cout<<"SETUP "<<setup<<std::endl;
     for(int step=1;step<=cfg.steps;step++) {
         Record log;
@@ -132,7 +138,7 @@ int run(const std::string& dir) {
         auto ts=transport.solve(h,1,cfg,solver.links);
         double tc=transport.change;
         double e=MPI_Wtime();
-        h.project(cfg.ur);
+        h.project(cfg.ur,true);
         double end=MPI_Wtime();
         double timing[]={end-start,a-start,b-a,c-b,d-c,e-d,end-e,
                          k_assembled-d,k_solved-k_assembled,tau_assembled-k_solved,e-tau_assembled,
@@ -145,6 +151,7 @@ int run(const std::string& dir) {
                               "bulk_assembly_s","wall_assembly_s"};
         static_assert(sizeof(labels)/sizeof(labels[0])==nt);
         for(int j=0;j<nt;j++) log.put(labels[j],timing[j]);
+        log.put("assembly_avx2",avx2);
         log.put("momentum_refresh",int(update));
         log.put("amg_refresh",int(refresh));
         log.put("amg_fine_only",int(!refresh && cfg.refresh_fine));

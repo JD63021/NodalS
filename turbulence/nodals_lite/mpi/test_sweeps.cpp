@@ -64,6 +64,79 @@ void test_assembly(int mask,int formulation) {
     }
 }
 
+// Nine distinct cells exercise two complete scalar batches, a complete
+// wall batch, and the scalar tails. Vary the new fields between phases.
+void test_batches(int mask,int formulation) {
+    Mesh h;
+    h.ne=9;
+    h.n=h.m=4*h.ne;
+    h.physics={1.e-5,.7,.9,.8,1,formulation};
+    h.u.resize(3*h.m);
+    h.ws.resize(4*h.ne);
+    h.f.resize(3*h.m);
+    h.load.resize(h.m); h.num.resize(h.m);
+    vector<Ids> graph(h.m);
+    for(int e=0;e<h.ne;e++) {
+        int i=4*e;
+        h.cells.push_back({{i,i+1,i+2,i+3},mask});
+        h.woff.push_back(i);
+        h.points.push_back({{0,0,0}});
+        h.points.push_back({{.9+.1*e,.3,-.1}});
+        h.points.push_back({{.1,.6,.2-.01*e}});
+        h.points.push_back({{-.1,.1,.8}});
+        h.off.push_back(h.dist.size());
+        for(int q=0;q<(mask?27:4);q++) h.dist.push_back(.001+.01*q+.007*e);
+        for(int j=i;j<i+4;j++) {
+            graph[j]={i,i+1,i+2,i+3};
+            h.nut.push_back(.001+.00003*j);
+            h.k.push_back(.001+.01*(j%3));
+            h.tau.push_back(.12+.02*(j%7));
+            for(int a=0;a<3;a++) h.u[a*h.m+j]=std::cos(j*1.3+a);
+        }
+    }
+    h.off.push_back(h.dist.size());
+    h.A.make(graph,3,3); h.B.make(graph,1,3); h.D.make(graph,1,3);
+    h.G.make(graph,3,1); h.C.make(graph); h.M.make(graph);
+    h.assemble(true);
+    h.D.v=h.B.v; h.G.v=h.staticG;
+    auto r=h.request();
+    r.fast_interior=2; r.variant=1; r.wall_offsets=h.woff.data();
+    tet::assemble_cpu(r);
+    require(!h.err,"invalid reference flow operator");
+    Vec a=h.A.v,d=h.D.v,g=h.G.v,c=h.C.v,f=h.f;
+    auto check=[](const Vec& reference,const Vec& actual,const char* name) {
+        for(size_t i=0;i<reference.size();i++)
+            require(std::abs(reference[i]-actual[i])<2.e-13*(1.+std::abs(reference[i])),name);
+    };
+    h.assemble();
+    check(a,h.A.v,"batch A"); check(d,h.D.v,"batch D"); check(g,h.G.v,"batch G");
+    check(c,h.C.v,"batch C"); check(f,h.f,"batch traction");
+    h.scalar(3);
+    for(int mode=0;mode<2;mode++) {
+        h.scalar(mode);
+        auto matrix=h.M.v,rhs=h.load;
+        h.M.v=h.staticM;
+        std::fill(h.load.begin(),h.load.end(),0.);
+        rn::ScalarRequest s{h.request(),h.tau.data(),h.dist.data(),h.M.csr(h.m),h.load.data(),
+                            nullptr,nullptr,mode,1,h.off.data()};
+        for(int e=0;e<h.ne;e++) rn::element_direct(s,e);
+        require(!h.err,"invalid reference scalar operator");
+        check(h.M.v,matrix,"batch SST matrix"); check(h.load,rhs,"batch SST load");
+        for(double& v:(mode?h.tau:h.k)) v*=1.17;
+    }
+    Vec ref(h.m);
+    rn::NutRequest p{h.m,h.cells.data(),h.points.data(),h.u.data(),h.k.data(),h.tau.data(),
+                     h.dist.data(),h.off.data(),h.physics,1,ref.data(),nullptr,&h.err};
+    rn::nut_kernel(h.ne,p);
+    require(!h.err,"invalid reference projection");
+#ifdef NODALS_MPI_AVX2
+    rn::ScalarRequest s{h.request(),h.tau.data(),h.dist.data(),h.M.csr(h.m),nullptr,
+                        h.num.data(),nullptr,2,1,h.off.data()};
+    h.batched_sst<2>(s);
+    check(ref,h.num,"batch projection");
+#endif
+}
+
 void test(bool local) {
     Mesh h;
     h.n=4;
@@ -154,8 +227,11 @@ int main(int argc,char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD,&dist::rank);
     try {
         for(int mode:{0,tet::LEGACY_METRIC|tet::ALGEBRAIC_TAU|tet::LEGACY_QUADRATURE})
-            for(int mask:{0,1,2,4,8,3}) dist::test_assembly(mask,mode);
-        if(!dist::rank) std::cout<<"Flow assembly matches the native operators."<<std::endl;
+            for(int mask:{0,1,2,4,8,3}) {
+                dist::test_assembly(mask,mode);
+                dist::test_batches(mask,mode);
+            }
+        if(!dist::rank) std::cout<<"Flow and SST assembly match the native operators."<<std::endl;
         for(bool local:{false,true}) dist::test(local);
         if(!dist::rank) std::cout<<"Both sweep orders match the serial reference."<<std::endl;
     } catch(const std::exception& e) {

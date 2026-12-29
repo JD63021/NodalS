@@ -4,6 +4,8 @@
 #include "../src/rans_native.cpp"
 #include "../src/nodal_blocks.hpp"
 #include "assembly.hpp"
+#include "simd_sst.hpp"
+#include "simd_bf3.hpp"
 #include <fstream>
 #include <iostream>
 
@@ -197,20 +199,24 @@ struct Mesh {
         require(tet::load(r,e,w),"invalid wall tetrahedron");
         double sum[tet::entries];
         require(w.nf==1?single_wall(r,w,sum):tet::lr_cpu(r,w,sum),"invalid BF3 operator");
+        scatter_wall(r,e,w,[&](int j){return sum[j];});
+    }
+    template<class Entry>
+    void scatter_wall(const tet::Request& r,int e,tet::Work& w,Entry get) {
         for(int i=0;i<4;i++) {
             int node=w.pn[i];
             if(node>=n) continue;
             int width=C.row[node+1]-C.row[node];
             for(int j=0;j<4;j++) {
                 int pos=slots[e][4*i+j];
-                C.v[C.row[node]+pos]+=sum[288+4*i+j];
+                C.v[C.row[node]+pos]+=get(288+4*i+j);
                 for(int a=0;a<3;a++) {
                     int row=a*m+node;
                     int local=4*a+i;
-                    D.v[D.row[node]+a*width+pos]+=sum[192+12*i+4*a+j];
-                    G.v[G.row[row]+pos]+=sum[240+4*local+j];
+                    D.v[D.row[node]+a*width+pos]+=get(192+12*i+4*a+j);
+                    G.v[G.row[row]+pos]+=get(240+4*local+j);
                     for(int b=0;b<3;b++)
-                        A.v[A.row[row]+b*width+pos]+=sum[12*local+4*b+j];
+                        A.v[A.row[row]+b*width+pos]+=get(12*local+4*b+j);
                 }
             }
         }
@@ -259,7 +265,11 @@ struct Mesh {
                 }
             }
             const double split=MPI_Wtime();
+#ifdef NODALS_MPI_AVX2
+            batched_wall(r);
+#else
             for(int e:wall_cells) wall_cell(r,e);
+#endif
             bulk_seconds=split-start;
             wall_seconds=MPI_Wtime()-split;
             require(!err,"flow assembly failed");
@@ -278,6 +288,9 @@ struct Mesh {
                     slots[e][4*a+b]=pos-C.row[i];
                 }
             }
+#ifdef NODALS_MPI_AVX2
+            init_batches(r);
+#endif
             staticA=A.v;
             staticG.resize(G.v.size());
             for(int i=0;i<n;i++) {
@@ -292,10 +305,64 @@ struct Mesh {
             }
         }
     }
+#ifdef NODALS_MPI_AVX2
+    simd::Rule rule;
+    simd::Group bulk,faces_by_corner[4];
+    Ids multi_wall,wall_groups[4];
+    void batched_wall(const tet::Request& r) {
+        for(int corner=0;corner<4;corner++) {
+            const Ids& ids=wall_groups[corner];
+            size_t i=0;
+            for(;i+8<=ids.size();i+=8) {
+                tet::Work w[8];
+                for(int l=0;l<8;l++)
+                    require(tet::load(r,ids[i+l],w[l]),"invalid wall tetrahedron");
+                simd::WallOperator op;
+                op.build(r,w,corner);
+                for(int l=0;l<8;l++)
+                    scatter_wall(r,ids[i+l],w[l],[&](int j){return op.entries[j][l];});
+            }
+            for(;i<ids.size();i++) wall_cell(r,ids[i]);
+        }
+        for(int e:multi_wall) wall_cell(r,e);
+    }
+    void init_batches(const tet::Request& r) {
+        rule=simd::Rule(physics.formulation);
+        bulk.init(r,interior,-1,1);
+        for(int e:wall_cells) {
+            int mask=cells[e].mask;
+            if(mask&(mask-1)) multi_wall.push_back(e);
+            else wall_groups[__builtin_ctz(mask)].push_back(e);
+        }
+        for(int j=0;j<4;j++) faces_by_corner[j].init(r,wall_groups[j],j,rule.count);
+    }
+    template<int mode>
+    void batched_sst(const rn::ScalarRequest& s) {
+        auto leftover=[&](int e,bool wall) {
+            if constexpr(mode==2) {
+                rn::NutRequest p{m,cells.data(),points.data(),u.data(),k.data(),tau.data(),
+                                 dist.data(),off.data(),physics,1,num.data(),nullptr,&err};
+                rn::nut_element(p,e);
+            } else if(wall) rn::element_direct<1,mode>(s,e,slots[e].data(),n);
+            else rn::element_direct<0,mode>(s,e,slots[e].data(),n);
+        };
+        simd::evaluate<mode,false>(bulk,rule,s,slots,n);
+        for(int e:bulk.tail) leftover(e,false);
+        for(auto& group:faces_by_corner) {
+            simd::evaluate<mode,true>(group,rule,s,slots,n);
+            for(int e:group.tail) leftover(e,true);
+        }
+        for(int e:multi_wall) leftover(e,true);
+    }
+#endif
     template<int mode>
     void assemble_scalar(const rn::ScalarRequest& s) {
+#ifdef NODALS_MPI_AVX2
+        batched_sst<mode>(s);
+#else
         for(int e:interior) rn::element_direct<0,mode>(s,e,slots[e].data(),n);
         for(int e:wall_cells) rn::element_direct<1,mode>(s,e,slots[e].data(),n);
+#endif
     }
     void scalar(int mode) {
         if(mode!=3) M.v=staticM;
@@ -308,12 +375,19 @@ struct Mesh {
         require(!err,"SST assembly failed");
         if(mode==3) staticM=M.v;
     }
-    void project(double relax) {
+    void project(double relax,bool after_scalars=false) {
         bool first=den.empty();
         if(first) den.resize(m);
         std::fill(num.begin(),num.end(),0.);
         rn::NutRequest r{m,cells.data(),points.data(),u.data(),k.data(),tau.data(),
                          dist.data(),off.data(),physics,1,num.data(),first?den.data():nullptr,&err};
+#ifdef NODALS_MPI_AVX2
+        if(after_scalars && !first) {
+            rn::ScalarRequest s{request(),tau.data(),dist.data(),M.csr(m),nullptr,
+                                num.data(),nullptr,2,1,off.data()};
+            batched_sst<2>(s);
+        } else
+#endif
         rn::nut_kernel(ne,r);
         require(!err,"viscosity projection failed");
         for(int i=0;i<n;i++) {

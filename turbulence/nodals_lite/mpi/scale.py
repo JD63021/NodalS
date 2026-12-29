@@ -73,6 +73,7 @@ def main():
         fresh = [s for s in steps if s["momentum_refresh"]]
         lagged = [s for s in steps if not s["momentum_refresh"]]
         row.update(speedup=baseline/result["mean_ms"], relative_L2=errors,
+                   assembly_avx2=bool(result.get("assembly_avx2",0)),
                    momentum_refresh_every=case_cfg["momentum_refresh_every"],
                    bulk_ms=mean_stage("bulk_assembly_s",steps),
                    wall_ms=mean_stage("wall_assembly_s",steps),

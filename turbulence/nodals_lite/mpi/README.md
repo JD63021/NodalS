@@ -82,6 +82,23 @@ done
 
 The momentum table splits the mean into interior and BF3 wall work, and reports the mean total assembly time for full and lagged updates separately. Only the total includes wall τ exchange and initial residual norms. Phase maxima can occur on different ranks. The per-step history records `momentum_refresh`, `bulk_assembly_s` and `wall_assembly_s`.
 
+## Vectorized SST and BF3 assembly
+
+On x86 CPUs with AVX2, build with `NATIVE=1 bash mpi/build.sh`. The worker prints `AVX2 assembly (4 SST / 8 BF3 cells)` when the vector kernels are active. The JSON history and scaling summary record `assembly_avx2`. The portable path remains available on other targets and with `SIMD=0 NATIVE=1 bash mpi/build.sh`. Native builds should run on CPUs supporting the instruction set used for compilation.
+
+- One rank processes four tetrahedra at a time for k, τ and the eddy-viscosity projection. All three use FP64. Mesh gradients and metric coefficients are packed once at startup. The k kernel computes the strain magnitude and the strain factor for production from the corrected velocity. These values are valid through the two scalar solves and the projection because velocity stays fixed. Interior P1 cells have constant strain. Wall cells store it at each active quadrature point.
+- τ still uses the updated k after the halo exchange. Projection uses both updated fields. SST blending and diffusivity are evaluated with the fields of each pass. If the viscosity limiter cannot activate in any lane even at the upper bound of the second blending function, its evaluation can be skipped. No extra outer iteration lag is applied.
+- The BF3 volume operator processes eight single-wall cells at a time, grouped by local face. It keeps the existing FP32 arithmetic. Geometry, the wall law, traction and final matrix accumulation stay FP64. The default rule has 24 nonzero weights in 27 slots. The legacy rule uses all 27. The original kernels handle incomplete batches and multi-wall cells.
+- Packing uses extra local memory for geometry and strain. Grouping by wall face changes summation order. Small differences can propagate into pressure coarsening and PCG iteration counts. Compare fields at fixed ownership and the same momentum refresh interval.
+
+To repeat the 115,200-tet test with local sweeps and two-step momentum refresh, run
+
+```bash
+NATIVE=1 bash mpi/build.sh
+export MPIEXEC_FLAGS="--map-by core --bind-to core"
+python3 -u mpi/scale.py mpi/channel_fgs.case --momentum-refresh-every 2 --steps 12 --ranks 1 2 4 8 16
+```
+
 ## Controls and output
 
 - `ranks` or `--ranks` sets MPI processes. `MPIEXEC` changes the launcher executable. `MPIEXEC_FLAGS` supplies extra launcher options.
@@ -112,9 +129,26 @@ python3 mpi/verify.py --ranks 8
 python3 mpi/verify.py --fgs --ranks 4
 ```
 
-The sweep test compares all flow blocks and the wall load with native assembly on a skew tetrahedron with zero, one and two wall faces. It also compares both orderings with an independent serial calculation, including fixed values and true scalar residuals. The AMG test checks transfer adjointness, Galerkin products, reuse, fine and full numeric refresh and true residuals for a known solution. It also exercises a rank with no rows. The RANS test compares all five fields against one rank, verifies refresh cadence, reads the output and repartitions a restart. The `--fgs` test bounds each colored field's relative L2 rank difference by the channel's outer tolerance of 0.001. It checks local repeatability at fixed ownership to 1e-12 with unequal k and τ sweep counts, independent momentum and AMG refresh intervals, and different diagnostic frequencies. The original tight test keeps its 1e-5 bound. To compare with an M5 channel checkpoint, use `--steps 60 --reference PATH` with the matching settings.
+The sweep test compares all flow blocks, wall loads, both scalar matrices and right-hand sides against native assembly. On AVX2 builds it also checks viscosity projection. Groups of nine distinct skew tetrahedra cover all four single-face orientations, interior cells, multi-wall cells and incomplete batches. Use both `TEST_SWEEPS=1` and `NATIVE=1` when testing AVX2. It also compares both orderings with an independent serial calculation, including fixed values and true scalar residuals. The AMG test checks transfer adjointness, Galerkin products, reuse, fine and full numeric refresh and true residuals for a known solution. It also exercises a rank with no rows. The RANS test compares all five fields against one rank, verifies refresh cadence, reads the output and repartitions a restart. The `--fgs` test bounds each colored field's relative L2 rank difference by the channel's outer tolerance of 0.001. It checks local repeatability at fixed ownership to 1e-12 with unequal k and τ sweep counts, independent momentum and AMG refresh intervals, and different diagnostic frequencies. The original tight test keeps its 1e-5 bound. To compare with an M5 channel checkpoint, use `--steps 60 --reference PATH` with the matching settings.
 
-### Assembly check on 115,200 tetrahedra
+### AVX2 comparison on 115,200 tetrahedra
+
+The same 48 × 20 × 20 channel partitions ran twice per executable in the order previous, AVX2, AVX2, previous. Both the [previous MPI worker](https://github.com/JD63021/NodalS/commit/c6e1b26dc7fcff46e6e6cd09032a4b90c2da7be9) and the new worker were built with GCC 14 and `NATIVE=1`. Each run used 12 fixed iterations, local forward sweeps, and a two-step momentum refresh. Times are mean milliseconds on pinned virtual CPUs. The wall column is part of momentum assembly. Production time includes the initial pressure hierarchy build and excludes one-time mesh packing, diagnostics and output.
+
+| Ranks | Worker | BF3 + traction | k assembly | τ assembly | Projection | Production |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | Previous | 94.64 | 79.13 | 87.70 | 49.02 | 514.86 |
+| 1 | AVX2 | 40.66 | 20.70 | 20.71 | 4.71 | 277.92 |
+| 4 | Previous | 50.14 | 40.19 | 47.74 | 21.07 | 281.73 |
+| 4 | AVX2 | 16.52 | 11.11 | 11.51 | 2.57 | 143.18 |
+
+Each one-rank run took 63 total pressure iterations and each four-rank run took 61 with no missed pressure tolerances. At fixed rank count the largest relative L2 field difference at step 12 was below 2e-14. Peak memory per rank increased from about 86 to 92 MiB with four ranks. The timings depend on CPU and host load.
+
+With the same settings over 200 steps at four ranks, both workers first crossed the 0.001 field-change threshold on a full update at step 115. Both used 802 pressure iterations with zero misses. The largest relative L2 difference at step 200 was 1.86e-14 in pressure. With the tighter `channel.case` on this grid, the four-rank 12-step run met pressure and scalar tolerances and differed from the previous worker by at most 1.3e-8 in relative L2 across the five fields.
+
+The oversubscribed 16-rank run checked numerical agreement only. With two-step momentum refresh both builds took 60 PCG iterations in 12 steps, with zero misses. The worst relative L2 difference at fixed ownership was 3.51e-15 in pressure.
+
+### Earlier assembly check before vectorization
 
 Two 12-step runs per setting used the same partitions on four pinned virtual CPUs. The order was previous, full, two-step, two-step, full, previous. The values below are mean milliseconds per iteration over the two runs. Each run used 61 pressure iterations. Host scheduling varies, so benchmark the target CPU separately.
 
