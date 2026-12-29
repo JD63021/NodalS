@@ -14,6 +14,7 @@ inline bool compact_amg(PressureMode mode) {
 // inside the V-cycle. Post includes resizing, packing and posting requests.
 struct PressureStats {
     double cycle=0,spmv=0,dots=0,check=0;
+    int dot_batches=0;
     double post=0,wait=0,coarse_mpi=0,correction_mpi=0;
 };
 template<class T>
@@ -74,6 +75,13 @@ template<class T> struct PackedValues {
 };
 struct SymmetricSweep {
     Ids ptr,cols,remote_ptr,remote_cols;
+    // Owned column IDs are rank local. Never narrow the global graph,
+    // row pointers or remote indices. Pick the width once per level/rank.
+    bool auto_indices=false;
+    vector<uint16_t> cols16;
+    Ids remote_rows;
+    size_t local_count() const {return cols.size()+cols16.size();}
+    bool narrow(int n) const {return auto_indices && n<=65536;}
     template<class T>
     void update(const Matrix& a,bool build,PackedValues<T>& v,Vec* diagonal=nullptr) {
         auto& values=v.local;
@@ -82,6 +90,7 @@ struct SymmetricSweep {
         if(build) {
             ptr.assign(n+1,0);
             remote_ptr.assign(n+1,0);
+            remote_rows.clear();
             for(int i=0;i<n;i++) {
                 int local=0,remote=0;
                 for(int k=a.ptr[i];k<a.ptr[i+1];k++) {
@@ -91,8 +100,10 @@ struct SymmetricSweep {
                 }
                 ptr[i+1]=ptr[i]+local;
                 remote_ptr[i+1]=remote_ptr[i]+remote;
+                if(auto_indices && remote) remote_rows.push_back(i);
             }
-            cols.resize(ptr.back());
+            cols.resize(narrow(n)?0:ptr.back());
+            cols16.resize(narrow(n)?ptr.back():0);
             remote_cols.resize(remote_ptr.back());
         }
         values.resize(ptr.back());
@@ -105,35 +116,48 @@ struct SymmetricSweep {
                 if(build) remote_cols[r]=j;
                 remote_values[r++]=a.val[k];
             } else if(j>i) {
-                if(build) cols[l]=j;
+                if(build) {
+                    if(narrow(n)) cols16[l]=static_cast<uint16_t>(j);
+                    else cols[l]=j;
+                }
                 values[l++]=a.val[k];
             } else if(diagonal) (*diagonal)[i]=a.val[k];
         }
     }
-    template<class T>
-    void mul(const Matrix& a,const PackedValues<T>& v,const vector<T>& diag,
-             vector<T>& x,vector<T>& y,PressureStats* stats) const {
-        const auto& values=v.local;
-        const auto& remote_values=v.remote;
-        const int n=a.rows.n;
-        int count=post_pressure(a.halo,x,stats);
-        y.resize(n);
-        for(int i=0;i<n;i++) y[i]=diag[i]*x[i];
+    template<class T,class Index>
+    void local_product(int n,const vector<Index>& columns,const vector<T>& values,
+                       const vector<T>& x,vector<T>& y) const {
         for(int i=0;i<n;i++) {
             T sum=y[i],xi=x[i];
             for(int k=ptr[i];k<ptr[i+1];k++) {
-                int j=cols[k];
+                int j=columns[k];
                 T coeff=values[k];
                 sum+=coeff*x[j];
                 y[j]+=coeff*xi;
             }
             y[i]=sum;
         }
+    }
+    template<class T>
+    void mul(const Matrix& a,const PackedValues<T>& v,const vector<T>& diag,
+             vector<T>& x,vector<T>& y,PressureStats* stats) const {
+        const int n=a.rows.n;
+        int count=post_pressure(a.halo,x,stats);
+        y.resize(n);
+        for(int i=0;i<n;i++) y[i]=diag[i]*x[i];
+        if(narrow(n)) local_product(n,cols16,v.local,x,y);
+        else local_product(n,cols,v.local,x,y);
         wait_pressure(a.halo,count,stats);
-        if(!remote_values.empty()) for(int i=0;i<n;i++) {
+        if(v.remote.empty()) return;
+        auto finish_row=[&](int i) {
             T sum=y[i];
-            for(int k=remote_ptr[i];k<remote_ptr[i+1];k++) sum+=remote_values[k]*x[remote_cols[k]];
+            for(int k=remote_ptr[i];k<remote_ptr[i+1];k++) sum+=v.remote[k]*x[remote_cols[k]];
             y[i]=sum;
+        };
+        if(auto_indices) {
+            for(int i:remote_rows) finish_row(i);
+        } else {
+            for(int i=0;i<n;i++) finish_row(i);
         }
     }
 };

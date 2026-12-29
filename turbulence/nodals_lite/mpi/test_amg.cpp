@@ -6,7 +6,29 @@
 namespace dist {
 void check(bool value,const char* msg) { require(value,msg); }
 
-void test(int active,PressureMode mode,int cap=4) {
+void check_index_limit() {
+    // Zero-based index 65535 fits in uint16_t. The next one must stay wide.
+    for(int n:{65536,65537}) {
+        Matrix a;
+        a.rows.n=n;
+        a.ptr.assign(n+1,1);
+        a.ptr[0]=0;
+        a.ptr[n]=2;
+        a.col={n-1,0};
+        a.val={.25,.25};
+        SymmetricSweep packed;
+        packed.auto_indices=true;
+        PackedValues<double> coeff;
+        packed.update(a,true,coeff);
+        check(packed.local_count()==1,"packed index count");
+        if(n==65536)
+            check(packed.cols16.size()==1 && packed.cols16[0]==65535,"16-bit index limit");
+        else
+            check(packed.cols.size()==1 && packed.cols[0]==65536,"32-bit index fallback");
+    }
+}
+
+void test(int active,PressureMode mode,int cap=4,bool tune=false) {
     const int m=521;
     Layout layout(rank>=active?0:((rank+1)*m/active-rank*m/active));
     Matrix a;
@@ -31,6 +53,8 @@ void test(int active,PressureMode mode,int cap=4) {
     Pressure pcg;
     pcg.root.mode=mode;
     pcg.root.interp_max=cap;
+    pcg.root.packed.auto_indices=tune;
+    pcg.batch_dots=tune;
     for(int pass=0;pass<4;pass++) {
         // Vary off-diagonal values too, so using a lagged packed operator
         // in the Krylov product fails the full-precision residual check.
@@ -47,6 +71,10 @@ void test(int active,PressureMode mode,int cap=4) {
         // Compare the smoother action with its own current full matrix on
         // every level, including the fine-only and fully lagged refreshes.
         for(Level* l=&pcg.root;l->coarse;l=l->coarse.get()) {
+            if(tune) {
+                check(l->packed.auto_indices && l->packed.cols.empty(),"missed narrow level");
+                check(l->packed.cols16.size()==size_t(l->packed.ptr.back()),"local index count");
+            }
             Vec input(l->A.rows.n),expected,actual;
             for(int i=0;i<l->A.rows.n;i++) input[i]=std::sin(.13*(l->A.rows.first+i));
             l->A.mul(input,expected);
@@ -90,6 +118,12 @@ void test(int active,PressureMode mode,int cap=4) {
         PressureStats stats;
         SolveInfo z=pcg.solve(a,rhs,x,1.e-10,150,pass%2?&stats:nullptr,pass!=1);
         check(z.rel<1.01e-10,"true residual missed tolerance");
+        if(pass%2) {
+            if(size==1) check(stats.dot_batches==0,"unexpected serial reduction");
+            else if(tune) check(stats.dot_batches>=z.it+2 && stats.dot_batches<3*z.it+2,
+                               "unexpected batched reduction count");
+            else check(stats.dot_batches==3*z.it+2,"unexpected standard reduction count");
+        }
         // Correction reuses the halo left by the last true residual.
         Vec copy(x.begin(),x.begin()+layout.n);
         a.halo.sync(copy);
@@ -110,7 +144,7 @@ void test(int active,PressureMode mode,int cap=4) {
         }
         for(int i=0;i<layout.n;i++) x[i]-=exact[i];
         check(std::sqrt(dot(x,x,layout.n)/dot(exact,exact,layout.n))<1.e-8,"solution mismatch");
-        if(!rank) std::cout<<"mode="<<int(mode)<<" cap="<<cap<<" active="<<active<<" pass="<<pass<<" pcg="<<z.it
+        if(!rank) std::cout<<"mode="<<int(mode)<<" tuned="<<tune<<" cap="<<cap<<" active="<<active<<" pass="<<pass<<" pcg="<<z.it
                            <<" relative residual="<<z.rel<<std::endl;
     }
     Vec zero(layout.n),x(a.halo.width(),1.);
@@ -127,12 +161,15 @@ int main(int argc,char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD,&dist::rank);
     try {
         using Mode=dist::PressureMode;
+        dist::check_index_limit();
         for(Mode mode:{Mode::baseline,Mode::overlap,Mode::compact,Mode::schur,Mode::mixed}) {
             dist::test(dist::size,mode);
             if(dist::size>1) dist::test(dist::size-1,mode);
         }
         dist::test(dist::size,Mode::mixed,3);
         dist::test(dist::size,Mode::mixed,2);
+        dist::test(dist::size,Mode::mixed,4,true);
+        if(dist::size>1) dist::test(dist::size-1,Mode::mixed,4,true);
         if(!dist::rank) std::cout<<"All pressure modes passed."<<std::endl;
     } catch(const std::exception& e) {
         std::cerr<<"AMG verification failed on rank "<<dist::rank<<" "<<e.what()<<std::endl;

@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import datetime
-from run import ROOT, np, publish, memory_table, PRESSURE_MODES, ORIGINAL_MODES
+from run import ROOT, np, publish, memory_table, core_options, PRESSURE_MODES, ORIGINAL_MODES
 
 STAGES = ("assembly_s", "schur_predictor_s", "amg_setup_s", "pressure_correction_s",
           "k_assembly_s", "k_solve_s", "tau_assembly_s", "tau_solve_s", "projection_s")
@@ -66,16 +66,64 @@ def pressure_comparison(runs):
               f"{r['pressure_worst_rtol']:9.3e} {r['dp']:12.7g} {r['flux_error_pct']:12.3e}")
 
 
+# Each row changes one additional feature of the same mixed P4 case.
+CORE_VARIANTS = {
+    "mixed":   ("int32", "standard", "weighted"),
+    "index16": ("auto",  "standard", "weighted"),
+    "batched": ("auto",  "batched",  "weighted"),
+    "planes":  ("auto",  "batched",  "planes"),
+}
+
+
+def core_comparison(runs):
+    first = runs[0]["ranks"]
+    print(f"Core scaling, ms per outer step. Speedups vs {first} rank(s) of each variant. "
+          "Reuse excludes full AMG updates.")
+    print("Ranks Variant      Total    Reuse  MIUPS  Total x  PCG+corr   PCG x  vs 4 x  PCG it  Miss  Max field L2  Worker MiB")
+    for r in runs:
+        phase = r["phase_mean_ms"]
+        reuse = "-" if r["reuse_ms"] is None else f"{r['reuse_ms']:.2f}"
+        x4 = r.get("pressure_vs_four")
+        vs4 = "-" if x4 is None else f"{x4:.2f}"
+        ram = "-"
+        if "memory" in r:
+            mem = r["memory"]
+            last = mem["workers"]["last_step"][mem["basis"]]
+            if last is not None:
+                ram = f"{last/1024:.1f}"
+        print(f"{r['ranks']:5d} {r['variant']:8} {r['mean_ms']:9.2f} {reuse:>8} "
+              f"{r['miups']:6.2f} {r['total_rank_speedup']:8.2f} {phase['pressure_correction']:9.2f} "
+              f"{r['pressure_rank_speedup']:7.2f} {vs4:>7} {r['total_pcg']:7d} {r['pressure_misses']:5d} "
+              f"{max(r['relative_L2'].values()):13.3e} {ram:>11}")
+    print("Both PCG speedups include correction. Fields use mixed at the same rank count.")
+    print("Plane cuts can change local GS ordering. Compare convergence and total PCG steps.")
+    print("Rank means in ms. Wait and Dots are nested times. Calls count PCG scalar reductions over the run.")
+    print("Ranks Variant    V-cycles  Schur ms     Wait     Dots  Calls   16b M   Ghost L0  Ghost L1  Extra %   Max rel     Final dP  Flux err %")
+    for r in runs:
+        details = r["pressure_profile"]
+        levels = details["levels"]
+        t = details["rank_mean_ms"]
+        ghosts = levels[1]["ghosts"] if len(levels)>1 else 0
+        print(f"{r['ranks']:5d} {r['variant']:8} {t['cycle']:9.2f} {t['spmv']:9.2f} "
+              f"{t['wait']:8.2f} {t['dots']:8.2f} {details['dot_batches']:6d} "
+              f"{details['index16']/1e6:7.2f} {levels[0]['ghosts']:10d} {ghosts:9d} "
+              f"{r['extra_tets_pct']:8.2f} {r['pressure_worst_rtol']:9.3e} "
+              f"{r['dp']:12.7g} {r['flux_error_pct']:11.3e}")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("case", type=Path, nargs="?", default=ROOT/"mpi/channel.case")
-    p.add_argument("--ranks", nargs="+", type=int, default=[1,2,4])
+    p.add_argument("--ranks", nargs="+", type=int)
     p.add_argument("--steps", type=int, default=12)
     p.add_argument("--channel", nargs=3, type=int)
     p.add_argument("--sweep-order", choices=("local","colored"))
     p.add_argument("--momentum-refresh-every", type=int)
     p.add_argument("--memory", action="store_true", help="Compare host, Python and MPI RAM")
+    core_options(p)
     selection = p.add_mutually_exclusive_group()
+    selection.add_argument("--compare-cores", action="store_true",
+                           help="Compare mixed P4, local index compression, batched PCG and plane cuts")
     selection.add_argument("--pressure-mode", choices=PRESSURE_MODES)
     selection.add_argument("--compare-pressure", action="store_true",
                            help="Profile baseline, overlap and compact at each rank count")
@@ -86,10 +134,17 @@ def main():
     p.add_argument("--pressure-profile", action="store_true", help="Time PCG, MPI and AMG levels")
     p.add_argument("--output",type=Path,default=Path("results/mpi_scale"))
     args = p.parse_args()
+    if args.ranks is None:
+        args.ranks = [1,2,4,8,16] if args.compare_cores else [1,2,4]
     if min(args.ranks)<1 or len(set(args.ranks))!=len(args.ranks) or args.steps<1:
         p.error("Use positive, distinct rank counts and a positive step count")
-    comparing = args.compare_pressure or args.compare_mixed
-    if args.compare_mixed:
+    comparing = args.compare_pressure or args.compare_mixed or args.compare_cores
+    tuning = (args.packed_indices, args.pcg_reductions, args.partition)
+    if args.compare_cores:
+        if any(tuning) or args.amg_interp_max not in (None,4):
+            p.error("--compare-cores sets the partition, index format, reductions and interpolation cap")
+        variants = [(label,"mixed",4) for label in CORE_VARIANTS]
+    elif args.compare_mixed:
         cap = args.amg_interp_max or 3
         if cap == 4:
             p.error("Use 1, 2 or 3 for the reduced interpolation cap")
@@ -113,6 +168,10 @@ def main():
             cmd += ["--pressure-mode",mode]
         if cap is not None:
             cmd += ["--amg-interp-max",str(cap)]
+        options = CORE_VARIANTS[label] if args.compare_cores else tuning
+        for opt, value in zip(("--packed-indices","--pcg-reductions","--partition"),options):
+            if value is not None:
+                cmd += [opt,value]
         if args.pressure_profile or comparing:
             cmd.append("--pressure-profile")
         if args.memory:
@@ -136,7 +195,7 @@ def main():
                 baseline = result["mean_ms"]
             errors = {k:float(np.linalg.norm(cp[k]-v)/max(np.linalg.norm(v),1.e-30))
                       for k,v in reference.items()}
-        row = {key:result[key] for key in ("ranks","mean_ms","median_ms","total_seconds",
+        row = {key:result[key] for key in ("ranks","steps","mean_ms","median_ms","total_seconds",
                "total_pcg","pressure_misses","scalar_misses","dp","yp","amg_levels","max_rank_rss_kib")}
         reuse = [s for s in steps if not s["amg_refresh"]]
         def mean_stage(name, group):
@@ -154,6 +213,11 @@ def main():
                    outer_rtol=tolerance, first_change_step=first, production_to_change_s=elapsed,
                    reference_ranks=n if comparing else args.ranks[0],
                    variant=label or result["pressure_mode"],
+                   partition=result["partition"], extra_tets_pct=result["extra_tets_pct"],
+                   pcg_reductions=result["pcg_reductions"], packed_indices=result["packed_indices"],
+                   nodes=result["nodes"], tets=result["tets"],
+                   miups=result["tets"]/(1000*result["mean_ms"]),
+                   reuse_ms=mean_stage("production_seconds",reuse),
                    reference_variant=variants[0][0] or result["pressure_mode"],
                    amg_interp_max=result["amg_interp_max"], amg_fp32=result["amg_fp32"],
                    schur_packed=result["schur_packed"], pressure_target=result["pressure_target"],
@@ -173,9 +237,18 @@ def main():
         if "pressure_profile" in result:
             row["pressure_profile"] = result["pressure_profile"]
         if "memory" in result:
-            row.update(memory=result["memory"], nodes=result["nodes"], tets=result["tets"])
+            row["memory"] = result["memory"]
         runs.append(row)
         publish(out/"scaling.json",runs)
+    if args.compare_cores:
+        four = {r["variant"]:r["phase_mean_ms"]["pressure_correction"] for r in runs if r["ranks"]==4}
+        for row in runs:
+            if row["variant"] in four:
+                row["pressure_vs_four"] = four[row["variant"]]/row["phase_mean_ms"]["pressure_correction"]
+        publish(out/"scaling.json",runs)
+        core_comparison(runs)
+        print("Core comparison",out/"scaling.json")
+        return
     if comparing:
         pressure_comparison(runs)
         print("Pressure comparison",out/"scaling.json")

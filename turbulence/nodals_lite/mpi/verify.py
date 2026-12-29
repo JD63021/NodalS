@@ -89,6 +89,33 @@ def launch(case, tmp, ranks, steps, restart=None, pressure_mode=None, interp_max
     return out/"checkpoint.npz"
 
 
+def check_cores(out,ranks):
+    # Colored sweeps isolate the linear solver from changes in local GS
+    # ordering. Force fine-only and full refreshes in three outer steps.
+    cfg = json.loads((ROOT/"mpi/channel_fgs.case").read_text())
+    cfg.update(sweep_order="colored", pressure_rtol=1.e-8, pressure_maxiter=300,
+               amg_rebuild_every=2, momentum_refresh_every=2)
+    case = out/"cores.case"
+    case.write_text(json.dumps(cfg))
+    subprocess.run([sys.executable,str(ROOT/"mpi/scale.py"),str(case),"--compare-cores",
+                    "--ranks",str(ranks),"--steps","3","--output",str(out)],check=True)
+    summary, = out.glob("*/scaling.json")
+    runs = json.loads(summary.read_text())
+    if [r["variant"] for r in runs] != ["mixed","index16","batched","planes"]:
+        raise RuntimeError("Core comparison incomplete")
+    for r in runs:
+        if r["pressure_misses"] or max(r["relative_L2"].values()) >= 1.e-5:
+            raise RuntimeError(f"Core comparison failed for {r['variant']}")
+        if r["variant"] != "mixed" and not r["pressure_profile"]["index16"]:
+            raise RuntimeError("Expected 16-bit local indices on the small grid")
+        if (r["partition"]=="planes") != (r["variant"]=="planes"):
+            raise RuntimeError("Wrong partition option")
+        if ranks>1 and r["variant"] in ("batched","planes"):
+            if r["pressure_profile"]["dot_batches"] >= 3*r["total_pcg"]+2*r["steps"]:
+                raise RuntimeError("Expected fewer scalar reductions")
+    print("Core comparison checks passed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ranks",type=int,default=4)
@@ -96,9 +123,13 @@ def main():
     parser.add_argument("--fgs",action="store_true",help="Check both sweep orders on the 115200-tet channel")
     parser.add_argument("--reference",type=Path,help="M5 checkpoint for the same channel and step count")
     parser.add_argument("--pressure",action="store_true",help="Compare pressure modes at fixed ownership")
+    parser.add_argument("--cores",action="store_true",help="Only check the mixed core scaling options")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         out = Path(temp)
+        if args.cores:
+            check_cores(out,args.ranks)
+            return
         case = ROOT/"mpi/channel.case"
         rank_limit = 1.e-5
         if args.fgs:

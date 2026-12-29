@@ -148,6 +148,36 @@ Read the first table for time and field differences against `compact` with the s
 
 A narrower transfer can make each V-cycle cheaper while increasing PCG iterations. Check total time, misses, maximum true relative residual, field differences, pressure drop and flux error before selecting a mode. The 12-step timing includes the initial build. Check convergence over a longer run before adopting a new setting. FP32 saves traffic inside the cycle. Peak RAM can increase because of the additional fine FP32 copy and transfer buffers. No change to the default mode is required to run this comparison.
 
+### Scaling the mixed solver to 16 physical cores
+
+From `turbulence/nodals_lite` on an Open MPI machine, run the distributed operator test, a small RANS check and then the 1,997,028-tet channel. The final command runs 20 cases sequentially. Each writes a separate checkpoint. The scaling summary is updated after each run.
+
+```bash
+export MPIEXEC_FLAGS="--map-by core --bind-to core"
+NATIVE=1 bash mpi/build.sh &&
+mpiexec --map-by core --bind-to core -n 4 build/cpu_mpi/test_amg &&
+python3 -u mpi/verify.py --cores --ranks 4 &&
+python3 -u mpi/scale.py mpi/channel_fgs.case --channel 198 41 41 \
+    --momentum-refresh-every 2 --steps 12 --ranks 1 2 4 8 16 --compare-cores --memory
+```
+
+The short `--cores` check uses the 115,200-tet channel, three colored steps, a pressure target of 1e-8 and a two-step hierarchy update interval. It checks true residuals, fixed-step fields, index use and reduction counts. The main comparison uses local GS, the original inexact pressure tolerance and four interpolation entries per row. The changes are cumulative.
+
+| Variant | Packed indices | PCG reductions | Partition |
+|---|---|---|---|
+| mixed | int32 | standard | weighted |
+| index16 | auto | standard | weighted |
+| batched | auto | batched | weighted |
+| planes | auto | batched | planes |
+
+- `--packed-indices auto` stores local upper-triangle columns in 16 bits on levels with at most 65,536 owned rows per rank. Larger local blocks retain 32-bit columns. Remote indices, row offsets and full CSR matrices stay wide. A boundary list skips rows with no remote coefficients after the halo wait. This option needs compact, schur or mixed mode.
+- `--pcg-reductions batched` combines ten FP64 scalar products in one MPI sum per normal PCG iteration. It multiplies the current preconditioned residual by the Schur operator and updates the product of the search direction using linearity. The batch includes the terms for the curvature and an estimate of the next squared residual norm. A direct norm reduction confirms possible convergence. Curvature cancellation triggers a direct product reduction. The initial RHS norm and final independent FP64 CSR check remain. Extra local work and one extra vector can outweigh synchronization savings on small rank counts.
+- `--partition planes` favors whole layers of nodes. On a Cartesian product mesh the cut follows the axis with the most node planes. Other meshes use the longest physical axis. A cut snaps to a plane boundary only when both child work estimates are within 5% of their weighted targets and each child has enough nodes. Ownership can change, so compare PCG counts and eventual convergence as well as fixed-step differences.
+
+To run just the last configuration use `--pressure-mode mixed --amg-interp-max 4 --packed-indices auto --pcg-reductions batched --partition planes --pressure-profile` in place of `--compare-cores`. The corresponding case keys are `packed_indices`, `pcg_reductions` and `partition`. Defaults are `int32`, `standard` and `weighted`.
+
+The final tables report wall time per step, time on steps without a full hierarchy update, millions of tetrahedra per second (MIUPS), and pressure speedup relative to the first rank count and to four ranks. Each speedup uses the same variant. A value above 1 in the 16-rank `vs 4 x` column means PCG plus correction got faster than at four ranks. Compare absolute times too. The first table compares fields to mixed at the same rank count. In the second table, Calls counts PCG scalar MPI reductions across all steps, excluding coarse solves and halos. The 16b M column counts millions of packed local 16-bit indices. Ghost counts cover the two finest matrices across all ranks. Extra % is the percentage of redundant interface tetrahedra. Max rel is the largest true relative pressure residual over the run.
+
 ### Reading the pressure profile
 
 - The main table uses the maximum across ranks separately for each stage. PCG and correction maxima may occur on different ranks. The AMG update column includes building and refreshing preconditioner data, including packing. The V-cycle runs inside PCG.

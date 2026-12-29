@@ -95,6 +95,15 @@ ORIGINAL_MODES = ("baseline", "overlap", "compact")
 PRESSURE_MODES = ORIGINAL_MODES + ("schur", "mixed")
 
 
+def core_options(parser):
+    parser.add_argument("--packed-indices",choices=("int32","auto"),
+                        help="Use 16-bit local columns where possible with auto")
+    parser.add_argument("--pcg-reductions",choices=("standard","batched"),
+                        help="Combine Krylov scalar reductions")
+    parser.add_argument("--partition",choices=("weighted","planes"),
+                        help="Use coordinate cuts weighted by cell work or favor whole planes")
+
+
 def pressure_details(history, sizes):
     # The worker reduces accumulated local times once, outside the measured
     # stages. Report arithmetic means across ranks and outer iterations.
@@ -111,6 +120,7 @@ def pressure_details(history, sizes):
         levels.append(dict(rows=n, nnz=int(history[0][key+"_nnz"]),
                            stored=int(history[0][key+"_stored"]),
                            p_nnz=int(history[0][key+"_p_nnz"]),
+                           index16=int(history[0][key+"_index16"]),
                            ghosts=int(history[0][key+"_ghosts"]),
                            mean_ms=mean_ms(key+"_s"), wait_ms=mean_ms(key+"_wait_s")))
     print("Pressure breakdown in ms per outer iteration, averaged over ranks")
@@ -123,7 +133,11 @@ def pressure_details(history, sizes):
     for i, level in enumerate(levels):
         print(f"{i:5d} {level['rows']:8d} {level['nnz']:11d} {level['stored']:11d} "
               f"{level['p_nnz']:11d} {level['ghosts']:11d} {level['mean_ms']*factor:10.4f} {level['wait_ms']*factor:12.4f}")
+    batches = sum(row["pr_dot_batches"] for row in history)
+    shorts = sum(l["index16"] for l in levels)
+    print(f"PCG scalar MPI reductions {batches}, 16-bit local column indices {shorts}")
     return dict(rank_mean_ms=times, levels=levels, operator_complexity=complexity,
+                dot_batches=batches, index16=shorts,
                 ms_per_cycle=times["cycle"]*factor if count else None)
 
 
@@ -136,7 +150,14 @@ def run(c):
     interp = c.setdefault("amg_interp_max", 4)
     if type(interp) is not int or interp not in range(1,5):
         raise ValueError("amg_interp_max must be an integer between 1 and 4")
-    print(f"Pressure mode {mode}, interpolation cap {interp}, profiling {profile}", flush=True)
+    indices = c.setdefault("packed_indices", "int32")
+    reductions = c.setdefault("pcg_reductions", "standard")
+    if indices not in ("int32", "auto") or reductions not in ("standard", "batched"):
+        raise ValueError("Invalid packed_indices or pcg_reductions")
+    if indices=="auto" and mode not in ("compact","schur","mixed"):
+        raise ValueError("Auto indices require compact, schur or mixed pressure mode")
+    print(f"Pressure mode {mode}, interpolation cap {interp}, profiling {profile}, "
+          f"indices {indices}, reductions {reductions}, partition {c['partition']}", flush=True)
     fgs = c["scalar_solver"] == "fgs-fixed"
     ranks = c["ranks"]
     binary = LIB / "nodals_mpi"
@@ -172,6 +193,10 @@ def run(c):
         cmd = [os.environ.get("MPIEXEC","mpiexec"),
                *shlex.split(os.environ.get("MPIEXEC_FLAGS","")), "-n",str(ranks),str(binary),str(tmp)]
         cmd.extend(["--pressure-mode",mode,"--amg-interp-max",str(interp)])
+        if indices == "auto":
+            cmd.append("--auto-indices")
+        if reductions == "batched":
+            cmd.append("--batch-dots")
         if profile:
             cmd.append("--pressure-profile")
         if memory is not None:
@@ -199,7 +224,10 @@ def run(c):
                         row = json.loads(line[5:])
                         history.append(row)
                         if row["it"] == 1:
-                            if row.get("amg_interp_max") != interp or (profile and "pr_l0_p_nnz" not in row):
+                            if (row.get("amg_interp_max") != interp or
+                                    row.get("auto_indices") != (indices=="auto") or
+                                    row.get("batch_dots") != (reductions=="batched") or
+                                    (profile and "pr_l0_index16" not in row)):
                                 raise RuntimeError("Old MPI executable. Rebuild with bash mpi/build.sh")
                             base = np.array([row["base_mom"],row["base_cont"]])
                         if row["checkpoint"] or row["vtu"]:
@@ -234,6 +262,8 @@ def run(c):
                   mpi_setup_seconds=setup, total_seconds=time.perf_counter()-start,
                   mean_ms=1000*float(times.mean()), median_ms=1000*float(np.median(times)),
                   total_pcg=sum(r["pcg"] for r in history),
+                  partition=c["partition"], extra_tets_pct=100*overhead,
+                  packed_indices=indices, pcg_reductions=reductions,
                   pressure_target=c["pressure_rtol"],
                   pressure_worst_rtol=max(r["pressure_true_rtol"] for r in history),
                   pressure_misses=sum(r["pressure_true_rtol"]>c["pressure_rtol"] for r in history),
@@ -270,6 +300,7 @@ def main():
     p.add_argument("--momentum-refresh-every",type=int)
     p.add_argument("--memory",action="store_true",help="Report host, Python and MPI memory in MiB")
     p.add_argument("--pressure-mode",choices=PRESSURE_MODES)
+    core_options(p)
     p.add_argument("--amg-interp-max",type=int,choices=range(1,5),
                    help="Maximum entries per prolongation row including the home aggregate")
     p.add_argument("--pressure-profile",action="store_true",help="Measure PCG, MPI and each AMG level")
@@ -306,7 +337,8 @@ def main():
         c["channel"] = a.channel
     if a.restart:
         c["restart_checkpoint"] = a.restart
-    for key in ("ranks","output","vtu_every","sweep_order","momentum_refresh_every"):
+    for key in ("ranks","output","vtu_every","sweep_order","momentum_refresh_every",
+                "packed_indices","pcg_reductions","partition"):
         if getattr(a,key) is not None:
             c[key] = getattr(a,key)
     for key in ("mesh","output","restart_checkpoint","potential_initial_file"):

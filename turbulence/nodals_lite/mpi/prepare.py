@@ -15,6 +15,8 @@ PHYSICAL = ("nu", "inlet_speed", "inlet_k", "inlet_tau", "bf3", "graddiv", "supg
 
 
 def validate(c):
+    if c.setdefault("partition", "weighted") not in ("weighted", "planes"):
+        raise ValueError("partition must be weighted or planes")
     c.setdefault("momentum_refresh_every", 1)
     if c.setdefault("sweep_order", "colored") not in ("local", "colored"):
         raise ValueError("sweep_order must be local or colored")
@@ -94,7 +96,7 @@ def classify(mesh, faces, x):
     return tags
 
 
-def bisect(x, e, mask, ranks):
+def bisect(x, e, mask, ranks, partition="weighted"):
     # Recursive coordinate bisection. Count the extra work of BF3 wall cells.
     work = np.bincount(e.ravel(), weights=np.repeat(1.+5.*(mask != 0), 4), minlength=len(x))
     owner = np.empty(len(x), np.int32)
@@ -102,12 +104,31 @@ def bisect(x, e, mask, ranks):
         if nr == 1:
             owner[ids] = first
             return
-        axis = np.argmax(np.ptp(x[ids], axis=0))
-        ids = ids[np.argsort(x[ids, axis], kind="stable")]
+        xyz = x[ids]
+        axis = np.argmax(np.ptp(xyz, axis=0))
+        if partition == "planes":
+            # In a tensor grid the number of planes is a better proxy for
+            # the cut surface in mesh edges than graded physical lengths.
+            planes = [len(np.unique(a)) for a in xyz.T]
+            if planes[0]*planes[1]*planes[2] == len(ids):
+                axis = int(np.argmax(planes))
+        ids = ids[np.argsort(xyz[:,axis], kind="stable")]
         weights = np.cumsum(work[ids])
         left = nr//2
-        mid = np.searchsorted(weights, weights[-1]*left/nr)+1
+        target = weights[-1]*left/nr
+        mid = np.searchsorted(weights, target)+1
         mid = np.clip(mid, left, len(ids)-(nr-left))
+        if partition == "planes":
+            # Do not split a layer of nodes unless the nearest full cut
+            # overloads a child by more than 5% or leaves too few owners.
+            coords = x[ids,axis]
+            cuts = np.flatnonzero(coords[1:] != coords[:-1])+1
+            cuts = cuts[(cuts >= left) & (cuts <= len(ids)-(nr-left))]
+            if len(cuts):
+                cost = np.abs(weights[cuts-1]-target)
+                best = int(cost.argmin())
+                if cost[best] <= 0.05*min(target,weights[-1]-target):
+                    mid = cuts[best]
         split(ids[:mid], first, left)
         split(ids[mid:], first+left, nr-left)
     split(np.arange(len(x)), 0, ranks)
@@ -242,7 +263,7 @@ class Case:
         os.environ["NODALS_CPU_OMP_LIBDIR"] = str(LIB)
         dist, offsets, _ = evaluate(self.x, e, self.wf, self.mask, threads=nr,
                                     packed=True, formulation=self.form)
-        owner = bisect(self.x, e, self.mask, nr)
+        owner = bisect(self.x, e, self.mask, nr, c.get("partition","weighted"))
         # A single group visits all free rows in original mesh order. Only
         # the colored scheme needs a conflict-free graph across ranks.
         colors = (-self.inlet.astype(np.int32) if c["sweep_order"] == "local"

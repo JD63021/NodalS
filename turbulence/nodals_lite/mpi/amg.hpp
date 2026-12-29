@@ -225,6 +225,7 @@ struct Level {
             coarse=std::make_unique<Level>();
             coarse->finest=false;
             coarse->interp_max=interp_max;
+            coarse->packed.auto_indices=packed.auto_indices;
             coarse->mode=mode;
             coarse->sweeps=sweeps;
             coarse->omega=omega;
@@ -321,9 +322,50 @@ struct Level {
 };
 
 struct SolveInfo {int it=0; double rel=0;};
+// One collective can supply both the curvature and the residual norm
+// estimate. Pack the inner products of r, z=M^-1 r, w=S z and the previous
+// q and v=S q. Keep both cross terms, even if roundoff breaks conjugacy.
+struct KrylovDots {
+    enum Term {rz,zw,cross,qv,rr,rw,rv,ww,wv,vv,count};
+    double d[count]={};
+    void accumulate(int n,const Vec& r,const Vec& z,const Vec& w,const Vec& q,const Vec& v) {
+        for(int i=0;i<n;i++) {
+            const double a=r[i],b=z[i],c=w[i],p=q[i],s=v[i];
+            d[rz]+=a*b;
+            d[zw]+=b*c;
+            d[cross]+=b*s+p*c;
+            d[qv]+=p*s;
+            d[rr]+=a*a;
+            d[rw]+=a*c;
+            d[rv]+=a*s;
+            d[ww]+=c*c;
+            d[wv]+=c*s;
+            d[vv]+=s*s;
+        }
+    }
+    double curvature(double beta) const {
+        return d[zw]+beta*(d[cross]+beta*d[qv]);
+    }
+    // Use a direct product if the expanded curvature loses precision.
+    bool reliable(double den,double beta) const {
+        double scale=std::abs(d[zw])+std::abs(beta*d[cross])+std::abs(beta*beta*d[qv]);
+        return std::isfinite(den) && den>1.e-8*scale;
+    }
+    bool check_norm(double beta,double alpha,double target) const {
+        // ||r - alpha (w + beta v)||^2. Only skip a direct norm if
+        // comfortably above target. Never stop on this estimate alone.
+        double rap=d[rw]+beta*d[rv];
+        double ap2=d[ww]+beta*(2*d[wv]+beta*d[vv]);
+        double estimate=d[rr]-2*alpha*rap+alpha*alpha*ap2;
+        double scale=d[rr]+alpha*alpha*(d[ww]+beta*beta*d[vv]);
+        return !std::isfinite(estimate) || estimate<=1.000001*target+1.e-10*scale;
+    }
+};
+
 struct Pressure {
     Level root;
-    Vec r,q,aq;
+    bool batch_dots=false;
+    Vec r,q,aq,az;
     // When the fine AMG operator is lagged, only its index graph is
     // reusable in PCG. These buffers stay empty for per-step refresh.
     PackedValues<double> current_coeff;
@@ -353,11 +395,17 @@ struct Pressure {
         Vec& residual=fast?root.fp64.b:r;
         residual=rhs;
         dp.assign(n,0.);
-        auto sum=[&](double local) {
+        auto sum_batch=[&](double* values,int count) {
             double t=stats?MPI_Wtime():0.;
-            double result=global(local);
-            if(stats) stats->dots+=MPI_Wtime()-t;
-            return result;
+            reduce(values,count);
+            if(stats) {
+                stats->dots+=MPI_Wtime()-t;
+                stats->dot_batches+=size>1;
+            }
+        };
+        auto sum=[&](double local) {
+            sum_batch(&local,1);
+            return local;
         };
         auto inner=[&](const Vec& a,const Vec& b) {
             double v=0;
@@ -375,12 +423,51 @@ struct Pressure {
             root.packed.update(s,false,current_coeff,&current_diag);
         const auto& coeff=fine_current?root.fp64.coeff:current_coeff;
         const auto& diag=fine_current?root.fp64.diag:current_diag;
+        auto multiply=[&](Vec& in,Vec& out) {
+            double t=stats?MPI_Wtime():0.;
+            if(packed) root.packed.mul(s,coeff,diag,in,out,stats);
+            else root.rows.mul(s,in,out,fast,stats);
+            if(stats) stats->spmv+=MPI_Wtime()-t;
+        };
         int it=0;
+        if(batch_dots) {
+            q.assign(n,0.);
+            aq.assign(n,0.);
+        }
         while(it<cap) {
             double t=stats?MPI_Wtime():0.;
             if(!fast) root.fp64.b=residual;
             root.cycle(stats);
             if(stats) stats->cycle+=MPI_Wtime()-t;
+            if(batch_dots) {
+                // S(q_new) = S(z) + beta S(q_old). One current Schur
+                // multiply, one batch of FP64 dots and no speculative cycle.
+                auto& z=root.fp64.x;
+                multiply(z,az);
+                KrylovDots g;
+                g.accumulate(n,residual,z,az,q,aq);
+                sum_batch(g.d,KrylovDots::count);
+                double rho=g.d[KrylovDots::rz];
+                require(rho>0 && std::isfinite(rho),"nonpositive batched PCG inner product");
+                double beta=it?rho/old:0.;
+                double den=g.curvature(beta);
+                for(int i=0;i<n;i++) {
+                    q[i]=z[i]+beta*q[i];
+                    aq[i]=az[i]+beta*aq[i];
+                }
+                if(!g.reliable(den,beta)) den=inner(q,aq);
+                require(den>0 && std::isfinite(den),"nonpositive batched pressure curvature");
+                double alpha=rho/den;
+                for(int i=0;i<n;i++) {
+                    dp[i]+=alpha*q[i];
+                    residual[i]-=alpha*aq[i];
+                }
+                old=rho;
+                it++;
+                const double target=tol*tol*b2;
+                if(g.check_norm(beta,alpha,target) && inner(residual,residual)<=target) break;
+                continue;
+            }
             double rho=inner(residual,root.fp64.x);
             require(rho>0 && std::isfinite(rho),"nonpositive AMG-PCG inner product");
             if(!it && fast) {
@@ -391,12 +478,7 @@ struct Pressure {
                 double beta=it?rho/old:0;
                 for(int i=0;i<n;i++) q[i]=root.fp64.x[i]+beta*q[i];
             }
-            t=stats?MPI_Wtime():0.;
-            // The fine preconditioner and S share a fixed graph, even when
-            // fine coefficients are lagged. Always use the current S values.
-            if(packed) root.packed.mul(s,coeff,diag,q,aq,stats);
-            else root.rows.mul(s,q,aq,fast,stats);
-            if(stats) stats->spmv+=MPI_Wtime()-t;
+            multiply(q,aq);
             double den=inner(q,aq);
             require(den>0 && std::isfinite(den),"nonpositive pressure curvature");
             double alpha=rho/den;

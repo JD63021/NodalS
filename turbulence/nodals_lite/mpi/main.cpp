@@ -118,6 +118,7 @@ void memory_sample(const char* phase) {
 // timings comparable. The existing stage maxima remain available separately.
 void pressure_report(Record& log,const Level& root,const PressureStats& stats,
                      double pcg,double correction,bool first) {
+    log.put("pr_dot_batches",stats.dot_batches);
     Vec values{pcg,correction,stats.cycle,stats.spmv,stats.check,stats.post,
                stats.wait,stats.dots,stats.coarse_mpi,stats.correction_mpi};
     for(auto l=&root;l;l=l->coarse.get()) {
@@ -127,10 +128,11 @@ void pressure_report(Record& log,const Level& root,const PressureStats& stats,
             values.push_back(double(l->A.val.size()));
             double stored=double(l->A.val.size());
             if(l->coarse && compact_amg(l->mode))
-                stored=double(l->packed.cols.size()+l->packed.remote_cols.size()+l->fp64.diag.size());
+                stored=double(l->packed.local_count()+l->packed.remote_cols.size()+l->fp64.diag.size());
             values.push_back(stored);
             values.push_back(double(l->A.halo.ghosts.size()));
             values.push_back(double(l->P.val.size()));
+            values.push_back(double(l->packed.cols16.size()));
         }
     }
     reduce(values.data(),int(values.size()));
@@ -148,11 +150,13 @@ void pressure_report(Record& log,const Level& root,const PressureStats& stats,
             log.put((key+"_stored").c_str(),values[i++]);
             log.put((key+"_ghosts").c_str(),values[i++]);
             log.put((key+"_p_nnz").c_str(),values[i++]);
+            log.put((key+"_index16").c_str(),values[i++]);
         }
     }
 }
 
-int run(const std::string& dir,bool memory,PressureMode mode,bool profile,int interp_max) {
+int run(const std::string& dir,bool memory,PressureMode mode,bool profile,int interp_max,
+        bool auto_indices,bool batch_dots) {
     if(memory) memory_sample("mpi_init");
     double start=MPI_Wtime();
     Mesh h;
@@ -164,6 +168,8 @@ int run(const std::string& dir,bool memory,PressureMode mode,bool profile,int in
     Transport transport;
     solver.pcg.root.mode=mode;
     solver.pcg.root.interp_max=interp_max;
+    solver.pcg.root.packed.auto_indices=auto_indices;
+    solver.pcg.batch_dots=batch_dots;
     solver.init(h,cfg);
     if(!cfg.restart) h.project(1.);
     auto& pressure=solver.pcg;
@@ -235,6 +241,8 @@ int run(const std::string& dir,bool memory,PressureMode mode,bool profile,int in
         log.put("momentum_refresh",int(update));
         log.put("amg_refresh",int(refresh));
         log.put("amg_interp_max",interp_max);
+        log.put("auto_indices",int(auto_indices));
+        log.put("batch_dots",int(batch_dots));
         log.put("amg_fp32",int(mode==PressureMode::mixed && bool(pressure.root.coarse)));
         log.put("schur_packed",int(compact_schur(mode) && bool(pressure.root.coarse)));
         log.put("amg_fine_only",int(!refresh && cfg.refresh_fine));
@@ -299,13 +307,15 @@ int main(int argc,char** argv) {
     MPI_Comm_rank(MPI_COMM_WORLD,&dist::rank);
     try {
         dist::require(argc>=2,"expected prepared partition directory");
-        bool memory=false,profile=false;
+        bool memory=false,profile=false,auto_indices=false,batch_dots=false;
         auto mode=dist::PressureMode::baseline;
         int interp_max=4;
         for(int i=2;i<argc;i++) {
             std::string arg=argv[i];
             if(arg=="--memory") memory=true;
             else if(arg=="--pressure-profile") profile=true;
+            else if(arg=="--auto-indices") auto_indices=true;
+            else if(arg=="--batch-dots") batch_dots=true;
             else if(arg=="--amg-interp-max" && i+1<argc) {
                 std::string value=argv[++i];
                 dist::require(value.size()==1 && value[0]>='1' && value[0]<='4',
@@ -321,7 +331,9 @@ int main(int argc,char** argv) {
                 else throw std::runtime_error("unknown pressure mode");
             } else throw std::runtime_error("unknown worker argument "+arg);
         }
-        dist::run(argv[1],memory,mode,profile,interp_max);
+        dist::require(!auto_indices || dist::compact_amg(mode),
+                      "automatic packed indices require compact, schur or mixed");
+        dist::run(argv[1],memory,mode,profile,interp_max,auto_indices,batch_dots);
     } catch(const std::exception& e) {
         std::cerr<<"NodalS MPI rank "<<dist::rank<<": "<<e.what()<<std::endl;
         MPI_Abort(MPI_COMM_WORLD,1);
