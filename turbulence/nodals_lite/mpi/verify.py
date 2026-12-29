@@ -34,6 +34,7 @@ def launch(case, tmp, ranks, steps, restart=None):
     out = sorted(tmp.glob(f"mpi_{ranks:03d}_*"))[-1]
     result = json.loads((out/"result.json").read_text())
     history = json.loads((out/"history.json").read_text())
+    cfg = json.loads((out/"launch.case").read_text())
     with np.load(out/"checkpoint.npz") as cp:
         it = int(cp["it"])
         if it != steps+result["source_iteration"]:
@@ -43,8 +44,21 @@ def launch(case, tmp, ranks, steps, restart=None):
                 raise RuntimeError("Nonfinite solution")
     if result["pressure_misses"] or result["scalar_misses"]:
         raise RuntimeError("True residual missed tolerance")
-    if [r["it"] for r in history if r["amg_refresh"]] != list(range(1,steps+1,10)):
+    if [r["it"] for r in history if r["amg_refresh"]] != list(range(1,steps+1,cfg["amg_rebuild_every"])):
         raise RuntimeError("Unexpected AMG refresh schedule")
+    if cfg["scalar_solver"] == "fgs-fixed":
+        if result["scalar_misses"] is not None:
+            raise RuntimeError("FGS should not report Krylov tolerance misses")
+        for row in history:
+            if row["amg_fine_only"] != (cfg["amg_refresh_fine"] and not row["amg_refresh"]):
+                raise RuntimeError("Unexpected fine refresh")
+            for field in ("k", "tau"):
+                if row[field+"_iterations"] != cfg[field+"_sweeps"]:
+                    raise RuntimeError("Incorrect scalar sweep count")
+                if not np.isfinite(row[field+"_true_rtol"]):
+                    raise RuntimeError("Invalid scalar residual")
+            if row["momentum_sweeps"] != cfg["momentum_sweeps"] or row["pcg"] > cfg["pressure_maxiter"]:
+                raise RuntimeError("Incorrect flow iteration counts")
     grid = ET.parse(out/"vtu"/f"flow_{it:06d}.vtu").find(".//Piece")
     if int(grid.get("NumberOfCells")) != result["tets"]:
         raise RuntimeError("Invalid VTU")
@@ -55,15 +69,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ranks",type=int,default=4)
     parser.add_argument("--steps",type=int,default=12)
+    parser.add_argument("--fgs",action="store_true",help="Check both sweep orders on the 115200-tet channel")
     parser.add_argument("--reference",type=Path,help="M5 checkpoint for the same channel and step count")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         out = Path(temp)
         case = ROOT/"mpi/channel.case"
+        rank_limit = 1.e-5
+        if args.fgs:
+            cfg = json.loads((ROOT/"mpi/channel_fgs.case").read_text())
+            # Partition-dependent AMG can change PCG counts with the looser
+            # pressure solve. Use the case's outer tolerance as a regression
+            # bound on each colored field. The strict test stays at 1e-5.
+            rank_limit = cfg["outer_rtol"]
+            case = out/"colored.case"
+            case.write_text(json.dumps(dict(cfg, sweep_order="colored")))
         one = launch(case,out,1,args.steps)
         many = launch(case,out,args.ranks,args.steps)
         print("One vs multiple ranks")
-        compare(one,many,1.e-5)
+        compare(one,many,rank_limit)
         if args.reference:
             print("M5 vs MPI")
             compare(args.reference,many,1.e-5)
@@ -71,7 +95,17 @@ def main():
         ref = launch(case,out,1,2,one)
         changed = launch(case,out,args.ranks,2,one)
         print("Repartitioned restart")
-        compare(ref,changed,1.e-5)
+        compare(ref,changed,rank_limit)
+        if args.fgs:
+            # Local sweeps depend on partition boundaries. Check repeatability
+            # at fixed ownership and independent pass counts instead.
+            case = out/"local.case"
+            case.write_text(json.dumps(dict(cfg, sweep_order="local", k_sweeps=1,
+                                              tau_sweeps=3, amg_rebuild_every=2)))
+            a = launch(case,out,args.ranks,3,one)
+            b = launch(case,out,args.ranks,3,one)
+            print("Local sweep repeatability")
+            compare(a,b,1.e-12)
     print("RANS checks passed")
 
 

@@ -87,7 +87,7 @@ int run(const std::string& dir) {
     Options cfg;
     std::ifstream config(dir+"/config");
     cfg.read(config,h.physics);
-    h.input(dir+"/rank"+std::to_string(rank));
+    h.input(dir+"/rank"+std::to_string(rank),cfg.local);
     Simple solver;
     Transport transport;
     solver.init(h,cfg);
@@ -115,26 +115,34 @@ int run(const std::string& dir) {
         double b=MPI_Wtime();
         bool refresh=(step-1)%cfg.interval==0;
         if(refresh) pressure.refresh(schur.S,h.orig,step==1);
+        else if(cfg.refresh_fine) pressure.refresh_fine(schur.S);
         double c=MPI_Wtime();
         auto ps=pressure.solve(schur.S,solver.rhs,solver.dp,cfg.ptol,cfg.pcap);
         double flow=solver.correct(h,cfg);
         double d=MPI_Wtime();
         h.scalar(0);
-        auto ks=transport.solve(h,0,cfg);
+        double k_assembled=MPI_Wtime();
+        auto ks=transport.solve(h,0,cfg,solver.links);
+        double k_solved=MPI_Wtime();
         double kc=transport.change;
         int negk=transport.negative;
         h.scalar(1);
-        auto ts=transport.solve(h,1,cfg);
+        double tau_assembled=MPI_Wtime();
+        auto ts=transport.solve(h,1,cfg,solver.links);
         double tc=transport.change;
         double e=MPI_Wtime();
         h.project(cfg.ur);
         double end=MPI_Wtime();
-        double timing[]={end-start,a-start,b-a,c-b,d-c,e-d,end-e};
-        reduce(timing,7,MPI_MAX);
+        double timing[]={end-start,a-start,b-a,c-b,d-c,e-d,end-e,
+                         k_assembled-d,k_solved-k_assembled,tau_assembled-k_solved,e-tau_assembled};
+        reduce(timing,11,MPI_MAX);
         const char* labels[]={"production_seconds","assembly_s","schur_predictor_s","amg_setup_s",
-                              "pressure_correction_s","transport_s","projection_s"};
-        for(int j=0;j<7;j++) log.put(labels[j],timing[j]);
+                              "pressure_correction_s","transport_s","projection_s",
+                              "k_assembly_s","k_solve_s","tau_assembly_s","tau_solve_s"};
+        for(int j=0;j<11;j++) log.put(labels[j],timing[j]);
         log.put("amg_refresh",int(refresh));
+        log.put("amg_fine_only",int(!refresh && cfg.refresh_fine));
+        log.put("momentum_sweeps",cfg.sweeps);
         if(step==1 && !rank) {
             std::cout<<"LEVELS";
             for(auto l=&pressure.root;l;l=l->coarse.get()) std::cout<<" "<<l->A.rows.total;

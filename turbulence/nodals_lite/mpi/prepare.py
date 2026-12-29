@@ -15,6 +15,19 @@ PHYSICAL = ("nu", "inlet_speed", "inlet_k", "inlet_tau", "bf3", "graddiv", "supg
 
 
 def validate(c):
+    if c.setdefault("sweep_order", "colored") not in ("local", "colored"):
+        raise ValueError("sweep_order must be local or colored")
+    if c.setdefault("scalar_solver", "bicgstab") not in ("fgs-fixed", "bicgstab"):
+        raise ValueError("scalar_solver must be fgs-fixed or bicgstab")
+    if type(c.setdefault("amg_refresh_fine", False)) is not bool:
+        raise ValueError("amg_refresh_fine must be boolean")
+    if c["scalar_solver"] == "fgs-fixed":
+        for key in ("k_sweeps", "tau_sweeps"):
+            if type(c.get(key)) is not int or c[key] < 1:
+                raise ValueError(f"Invalid {key}")
+        # The Krylov controls are inactive in fixed-sweep mode.
+        c.setdefault("scalar_maxiter", 150)
+        c.setdefault("scalar_rtol", .001)
     for key, value in dict(bf3=True, bf3_precision="full32", momentum_mode="coupled",
                            fast_interior=2, optimized_quadrature=True, simple_maxiter=1,
                            compact_segregated=False, schur_approximation="block_A",
@@ -229,7 +242,10 @@ class Case:
         dist, offsets, _ = evaluate(self.x, e, self.wf, self.mask, threads=nr,
                                     packed=True, formulation=self.form)
         owner = bisect(self.x, e, self.mask, nr)
-        colors = coloring(e, self.inlet)
+        # A single group visits all free rows in original mesh order. Only
+        # the colored scheme needs a conflict-free graph across ranks.
+        colors = (-self.inlet.astype(np.int32) if c["sweep_order"] == "local"
+                  else coloring(e, self.inlet))
         self.perm = np.argsort(owner, kind="stable")
         gid = np.empty(n,np.int32)
         gid[self.perm] = np.arange(n)
@@ -263,7 +279,11 @@ class Case:
                 dist[idx].tofile(f)
                 self.ports[owned].tofile(f)
                 self.fields[loc].T.tofile(f)
-        values = [c["outer_maxiter"],int(c["fixed_iterations"]),c["momentum_sweeps"],
+        fgs = c["scalar_solver"] == "fgs-fixed"
+        values = ["MPI2", int(c["sweep_order"] == "local"),
+                  c["k_sweeps"] if fgs else 0, c["tau_sweeps"] if fgs else 0,
+                  int(c["amg_refresh_fine"]),
+                  c["outer_maxiter"],int(c["fixed_iterations"]),c["momentum_sweeps"],
                   c["pressure_maxiter"],c["scalar_maxiter"],c["amg_rebuild_every"],
                   c["amg_sweeps"],c["report_every"],c["checkpoint_every"],c["vtu_every"],
                   int(bool(c.get("restart_checkpoint"))),c["relaxation"],c["flow_relaxation"],

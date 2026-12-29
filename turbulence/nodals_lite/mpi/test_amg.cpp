@@ -29,10 +29,19 @@ void test(int active) {
     }
     a.finish(layout,layout);
     Pressure pcg;
-    for(int pass=0;pass<3;pass++) {
+    for(int pass=0;pass<4;pass++) {
         for(int i=0;i<layout.n;i++) a.val[a.ptr[i+1]-1]+=.002*pass;
-        if(pass!=1) pcg.refresh(a,indices,pass==0);
-        for(Level *l=&pcg.root;l->coarse;l=l->coarse.get()) {
+        if(pass==2) {
+            Vec old=pcg.root.coarse->A.val;
+            pcg.refresh_fine(a);
+            check(pcg.root.A.val==a.val,"fine matrix was not updated");
+            check(pcg.root.coarse->A.val==old,"unexpected coarse refresh");
+            for(int i=0;i<layout.n;i++)
+                check(pcg.root.diag[i]==a.val[a.ptr[i+1]-1],"stale fine diagonal");
+        } else if(pass!=1) pcg.refresh(a,indices,pass==0);
+        // The first Galerkin product is intentionally lagged during pass 2.
+        Level *first=pass==2?pcg.root.coarse.get():&pcg.root;
+        for(Level *l=first;l->coarse;l=l->coarse.get()) {
             auto& c=l->coarse->A;
             Vec x(c.rows.n),px,apx,rapx,cx;
             for(int i=0;i<c.rows.n;i++) x[i]=std::cos(.17*(i+c.rows.first));

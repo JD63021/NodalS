@@ -51,7 +51,7 @@ struct Mesh {
         v.resize(count);
         in.read(reinterpret_cast<char*>(v.data()),sizeof(T)*v.size());
     }
-    void input(const std::string& filename) {
+    void input(const std::string& filename,bool local_sweeps) {
         std::ifstream in(filename,std::ios::binary);
         in.exceptions(std::ios::failbit|std::ios::badbit);
         Ids header,gids;
@@ -79,6 +79,7 @@ struct Mesh {
         read(in,tau,m);
         read(in,nut,m);
         colors.resize(header[6]);
+        require(!local_sweeps || colors.size()==1,"invalid local sweep groups");
         for(int i=0;i<n;i++) if(!inlet[i]) colors.at(color[i]).push_back(i);
         vector<Ids> adj(m);
         woff.push_back(0);
@@ -101,7 +102,7 @@ struct Mesh {
         for(int i=0;i<m;i++) {
             unique_sort(adj[i]);
             require(!adj[i].empty(),"unused node");
-            for(int j:adj[i]) if(i!=j && !inlet[i] && !inlet[j])
+            if(!local_sweeps) for(int j:adj[i]) if(i!=j && !inlet[i] && !inlet[j])
                 require(color[i]!=color[j],"MCGS coloring conflict");
         }
         A.make(adj,3,3);

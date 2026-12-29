@@ -56,10 +56,15 @@ def output_state(case, folder, tmp, row, base):
 
 def run(c):
     validate(c)
+    fgs = c["scalar_solver"] == "fgs-fixed"
     ranks = c["ranks"]
     binary = LIB / "nodals_mpi"
     if not binary.is_file():
         raise RuntimeError("Run bash mpi/build.sh first")
+    print(f"GS order {c['sweep_order']}, momentum {c['momentum_sweeps']} sweeps, "
+          f"pressure PCG rtol {c['pressure_rtol']:g} cap {c['pressure_maxiter']}, "
+          + (f"fixed k/tau sweeps {c['k_sweeps']}/{c['tau_sweeps']}" if fgs else
+             f"k/tau BiCGStab rtol {c['scalar_rtol']:g}"),flush=True)
     start = time.perf_counter()
     case = Case(c)
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -91,6 +96,8 @@ def run(c):
                         row = json.loads(line[5:])
                         history.append(row)
                         if row["it"] == 1:
+                            if "momentum_sweeps" not in row:
+                                raise RuntimeError("Old MPI executable. Rebuild with bash mpi/build.sh")
                             base = np.array([row["base_mom"],row["base_cont"]])
                         if row["checkpoint"] or row["vtu"]:
                             output_state(case,out,tmp,row,base)
@@ -105,6 +112,7 @@ def run(c):
                                   f"y+={row['yp']:.3f} flux%={row['outlet_flux_error_pct']:+.3e} "
                                   f"PCG={row['pcg']} rel={row['pressure_true_rtol']:.2e} "
                                   f"k/tau={row['k_iterations']}/{row['tau_iterations']} "
+                                  f"rel={row['k_true_rtol']:.2e}/{row['tau_true_rtol']:.2e} "
                                   f"prod_ms={row['production_seconds']*1000:.2f}",flush=True)
                     else:
                         print(line,end="",flush=True)
@@ -124,11 +132,14 @@ def run(c):
                   mean_ms=1000*float(times.mean()), median_ms=1000*float(np.median(times)),
                   total_pcg=sum(r["pcg"] for r in history),
                   pressure_misses=sum(r["pressure_true_rtol"]>c["pressure_rtol"] for r in history),
-                  scalar_misses=sum(r[s+"_true_rtol"]>c["scalar_rtol"] for r in history for s in ("k","tau")),
+                  scalar_solver=c["scalar_solver"], sweep_order=c["sweep_order"],
+                  scalar_misses=None if fgs else sum(r[s+"_true_rtol"]>c["scalar_rtol"]
+                                                      for r in history for s in ("k","tau")),
                   amg_refreshes=sum(r["amg_refresh"] for r in history))
     publish(out/"result.json",result)
+    scalar_status="fixed scalar sweeps" if fgs else f"scalar misses {result['scalar_misses']}"
     print(f"Mean {result['mean_ms']:.2f} ms, median {result['median_ms']:.2f} ms, "
-          f"pressure/scalar misses {result['pressure_misses']}/{result['scalar_misses']}",flush=True)
+          f"pressure misses {result['pressure_misses']}, {scalar_status}",flush=True)
     return out, result
 
 
@@ -136,6 +147,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("case",type=Path,nargs="?",default=ROOT/"mpi/channel.case")
     p.add_argument("--ranks",type=int)
+    p.add_argument("--sweep-order", choices=("local","colored"))
     p.add_argument("--steps",type=int,help="Override the case and run this many fixed iterations")
     p.add_argument("--output")
     p.add_argument("--restart")
@@ -161,7 +173,7 @@ def main():
         c["channel"] = a.channel
     if a.restart:
         c["restart_checkpoint"] = a.restart
-    for key in ("ranks","output","vtu_every"):
+    for key in ("ranks","output","vtu_every","sweep_order"):
         if getattr(a,key) is not None:
             c[key] = getattr(a,key)
     for key in ("mesh","output","restart_checkpoint","potential_initial_file"):

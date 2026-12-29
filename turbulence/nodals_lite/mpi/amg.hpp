@@ -144,7 +144,7 @@ struct Level {
             dense[i*m+j]=i==j?std::sqrt(v):v/dense[j*m+j];
         }
     }
-    void update(bool build,const Ids& original={}) {
+    void update_smoother() {
         int n=A.rows.n;
         diag.resize(n);
         weight.resize(n);
@@ -162,6 +162,10 @@ struct Level {
             weight[i]=omega/l1;
         }
         if(A.rows.total<=80) {factor();return;}
+    }
+    void update(bool build,const Ids& original={}) {
+        update_smoother();
+        if(A.rows.total<=80) return;
         Ids seeds;
         if(build) {
             seeds=interpolation(original);
@@ -221,6 +225,12 @@ struct Pressure {
         if(build) root.A=s;
         else root.A.val=s.val;
         root.update(build,indices);
+    }
+    void refresh_fine(const Matrix& s) {
+        // Freeze transfers and coarse operators between Galerkin updates.
+        // The smoother and both legs of the fine cycle use the current S.
+        root.A.val=s.val;
+        root.update_smoother();
     }
     SolveInfo solve(const Matrix& s,const Vec& rhs,Vec& dp,double tol,int cap) {
         int n=s.rows.n;

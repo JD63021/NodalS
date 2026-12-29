@@ -3,11 +3,17 @@
 
 namespace dist {
 struct Options {
+    bool local,refresh_fine;
+    int k_sweeps,tau_sweeps;
     int steps,fixed,sweeps,pcap,scap,interval,smoothing,report,checkpoint,vtu,restart;
     double ur,flow,damp,alpha,ptol,stol,outer,global_tol,omega;
     double origin=0,length=0;
     Triple axis{};
     void read(std::ifstream& in,tet::Params& p) {
+        std::string version;
+        in >> version >> local >> k_sweeps >> tau_sweeps >> refresh_fine;
+        require(version=="MPI2" && ((k_sweeps==0 && tau_sweeps==0) ||
+                (k_sweeps>0 && tau_sweeps>0)),"incompatible MPI case or sweep counts");
         in >> steps >> fixed >> sweeps >> pcap >> scap >> interval >> smoothing
            >> report >> checkpoint >> vtu >> restart
            >> ur >> flow >> damp >> alpha >> ptol >> stol >> outer >> global_tol >> omega
@@ -18,10 +24,11 @@ struct Options {
     }
 };
 
-// Communicate just the changed boundary nodes between global MCGS colors.
+// Exchange changed interface nodes after one local pass or one global color.
 struct ColorSync {
     Ids from,to;
     vector<Triple> send,recv;
+    Vec scalar_send,scalar_recv;
     Exchange plan;
     ColorSync(const Mesh& h,int color) {
         Ids ns(size),nr(size);
@@ -38,6 +45,8 @@ struct ColorSync {
         }
         send.resize(from.size());
         recv.resize(to.size());
+        scalar_send.resize(from.size());
+        scalar_recv.resize(to.size());
         plan=Exchange(ns,nr);
     }
     void sync(Mesh& h) {
@@ -46,6 +55,11 @@ struct ColorSync {
         plan.move(send.data(),recv.data());
         for(size_t j=0;j<to.size();j++) for(int d=0;d<3;d++)
             h.u[d*h.m+to[j]]=recv[j][d];
+    }
+    void sync(Vec& field) {
+        for(size_t j=0;j<from.size();j++) scalar_send[j]=field[from[j]];
+        plan.move(scalar_send.data(),scalar_recv.data());
+        for(size_t j=0;j<to.size();j++) field[to[j]]=scalar_recv[j];
     }
 };
 
@@ -130,22 +144,44 @@ struct Transport {
     int negative=0,limited=0;
     // Corrections are zero at essential nodes. Initial and final residuals
     // use the full matrix acting on the field, including prescribed values.
-    SolveInfo solve(Mesh& h,int mode,const Options& cfg) {
+    SolveInfo solve(Mesh& h,int mode,const Options& cfg,vector<ColorSync>& links) {
         int n=h.n;
+        int passes=mode?cfg.tau_sweeps:cfg.k_sweeps;
         auto& old=mode?h.tau:h.k;
         y=old;
-        for(Vec* x:{&r,&r0,&v,&p,&s,&t,&ph,&sh,&inv}) x->assign(n,0.);
+        inv.assign(n,0.);
+        if(!passes) for(Vec* x:{&r,&r0,&v,&p,&s,&t,&ph,&sh}) x->assign(n,0.);
+        double initial=0;
         for(int i=0;i<n;i++) if(!h.inlet[i] && !(mode && h.wall[i])) {
             double d=h.M.v[h.diagonal[i]];
             require(d>0 && std::isfinite(d),"invalid transport diagonal");
             inv[i]=1./d;
-            r0[i]=r[i]=h.load[i]-h.M.apply(i,y);
+            double residual=h.load[i]-h.M.apply(i,y);
+            initial+=residual*residual;
+            if(!passes) r0[i]=r[i]=residual;
         }
+        int it=0;
+        if(passes) {
+            // In-place forward GS on owned rows. In local order, remote
+            // values stay frozen for one pass, then all ranks exchange.
+            for(;it<passes;it++) for(size_t c=0;c<h.colors.size();c++) {
+                for(int i:h.colors[c]) if(inv[i])
+                    y[i]+=inv[i]*(h.load[i]-h.M.apply(i,y));
+                links[c].sync(y);
+            }
+        } else {
+            it=bicgstab(h,cfg,global(initial));
+            h.halo.sync(y);
+        }
+        return finish(h,mode,cfg,it,initial);
+    }
+    int bicgstab(Mesh& h,const Options& cfg,double b2) {
+        int n=h.n;
         auto apply=[&](Vec& x,Vec& z) {
             h.halo.sync(x);
             for(int i=0;i<n;i++) z[i]=inv[i]?h.M.apply(i,x):0.;
         };
-        double b2=dot(r,r,n),threshold=cfg.stol*cfg.stol*b2;
+        double threshold=cfg.stol*cfg.stol*b2;
         double rho=b2,prev=1,alpha=1,w=1;
         int it=0;
         while(it<cfg.scap && std::abs(rho)>1.e-300) {
@@ -184,8 +220,13 @@ struct Transport {
             prev=rho;
             rho=b[1];
         }
-        h.halo.sync(y);
-        double sums[5]={};
+        return it;
+    }
+    SolveInfo finish(Mesh& h,int mode,const Options& cfg,int it,double initial) {
+        int n=h.n;
+        auto& old=mode?h.tau:h.k;
+        double sums[6]={};
+        sums[5]=initial;
         for(int i=0;i<n;i++) {
             if(inv[i]) {
                 double residual=h.load[i]-h.M.apply(i,y);
@@ -208,11 +249,11 @@ struct Transport {
             old[i]+=cfg.ur*diff;
         }
         h.halo.sync(old);
-        reduce(sums,5);
+        reduce(sums,6);
         change=std::sqrt(sums[1]/sums[2]);
         negative=int(sums[3]);
         limited=int(sums[4]);
-        return {it,b2?std::sqrt(sums[0]/b2):0.};
+        return {it,sums[5]?std::sqrt(sums[0]/sums[5]):0.};
     }
 };
 } // namespace dist
