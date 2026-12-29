@@ -15,6 +15,7 @@ PHYSICAL = ("nu", "inlet_speed", "inlet_k", "inlet_tau", "bf3", "graddiv", "supg
 
 
 def validate(c):
+    c.setdefault("momentum_refresh_every", 1)
     if c.setdefault("sweep_order", "colored") not in ("local", "colored"):
         raise ValueError("sweep_order must be local or colored")
     if c.setdefault("scalar_solver", "bicgstab") not in ("fgs-fixed", "bicgstab"):
@@ -35,7 +36,7 @@ def validate(c):
                            amg_smoother="l1jacobi", amg_refresh="cached").items():
         if c.setdefault(key, value) != value:
             raise ValueError(f"MPI requires {key}={value!r}")
-    for key in ("outer_maxiter", "report_every", "momentum_sweeps", "pressure_maxiter",
+    for key in ("outer_maxiter", "report_every", "momentum_sweeps", "momentum_refresh_every", "pressure_maxiter",
                 "scalar_maxiter", "amg_sweeps", "amg_rebuild_every", "ranks",
                 "checkpoint_every", "vtu_every"):
         if type(c[key]) is not int or c[key] < (0 if key in ("checkpoint_every", "vtu_every") else 1):
@@ -280,9 +281,9 @@ class Case:
                 self.ports[owned].tofile(f)
                 self.fields[loc].T.tofile(f)
         fgs = c["scalar_solver"] == "fgs-fixed"
-        values = ["MPI2", int(c["sweep_order"] == "local"),
+        values = ["MPI3", int(c["sweep_order"] == "local"),
                   c["k_sweeps"] if fgs else 0, c["tau_sweeps"] if fgs else 0,
-                  int(c["amg_refresh_fine"]),
+                  int(c["amg_refresh_fine"]),c["momentum_refresh_every"],
                   c["outer_maxiter"],int(c["fixed_iterations"]),c["momentum_sweeps"],
                   c["pressure_maxiter"],c["scalar_maxiter"],c["amg_rebuild_every"],
                   c["amg_sweeps"],c["report_every"],c["checkpoint_every"],c["vtu_every"],

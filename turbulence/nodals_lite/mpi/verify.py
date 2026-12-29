@@ -46,6 +46,9 @@ def launch(case, tmp, ranks, steps, restart=None):
         raise RuntimeError("True residual missed tolerance")
     if [r["it"] for r in history if r["amg_refresh"]] != list(range(1,steps+1,cfg["amg_rebuild_every"])):
         raise RuntimeError("Unexpected AMG refresh schedule")
+    updates = [r["it"] for r in history if r["momentum_refresh"]]
+    if updates != list(range(1,steps+1,cfg["momentum_refresh_every"])):
+        raise RuntimeError("Unexpected momentum refresh schedule")
     if cfg["scalar_solver"] == "fgs-fixed":
         if result["scalar_misses"] is not None:
             raise RuntimeError("FGS should not report Krylov tolerance misses")
@@ -100,11 +103,15 @@ def main():
             # Local sweeps depend on partition boundaries. Check repeatability
             # at fixed ownership and independent pass counts instead.
             case = out/"local.case"
-            case.write_text(json.dumps(dict(cfg, sweep_order="local", k_sweeps=1,
-                                              tau_sweeps=3, amg_rebuild_every=2)))
-            a = launch(case,out,args.ranks,3,one)
-            b = launch(case,out,args.ranks,3,one)
-            print("Local sweep repeatability")
+            # Full diagnostic assemblies on lagged steps must leave the
+            # production cache intact. Use independent AMG and flow intervals.
+            local = dict(cfg, sweep_order="local", k_sweeps=1, tau_sweeps=3,
+                         amg_rebuild_every=2, momentum_refresh_every=3)
+            case.write_text(json.dumps(dict(local, report_every=1)))
+            a = launch(case,out,args.ranks,4,one)
+            case.write_text(json.dumps(dict(local, report_every=4)))
+            b = launch(case,out,args.ranks,4,one)
+            print("Local sweep repeatability with different diagnostic intervals")
             compare(a,b,1.e-12)
     print("RANS checks passed")
 

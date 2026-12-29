@@ -20,6 +20,7 @@
   "supg": 1.0,
   "pspg": 1.0,
   "momentum_sweeps": 2,
+  "momentum_refresh_every": 1,
   "momentum_damping": 0.9,
   "pressure_relaxation": 0.7,
   "pressure_rtol": 0.1,

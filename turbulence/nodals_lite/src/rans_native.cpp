@@ -25,7 +25,12 @@ struct ScalarRequest {Request r; const double* tau,*dist; CSR M; double* rhs,*nu
 RD void element(ScalarRequest s,int e){auto r=s.r;Work w;if(!load(r,e,w)){fail(r.err);return;}double a[16]={},b[4]={},num[4]={},den[4]={};if(s.mode==3){for(int j=0;j<4;j++)for(int l=0;l<4;l++)scatter(s.M,w.pn[j],w.pn[l],w.g.vol*r.p.nu*dot(w.g.g[j],w.g.g[l]),r.err);return;}bool light=(s.light==1||s.light==3)&&!(r.p.bf&&w.nf);for(int q=0;q<(light?4:27);q++){double N[4],wt;if(light)rule_light(q,N,wt);else rule(q,N,wt,r.p.formulation);wt*=w.g.vol;Basis B[12];basis(w.g,w.f,r.p.bf?w.nf:0,N,B);V u{},gk{},gt{},gw{},pos{};double gu[3][3]={},k=0,tau=0;for(int j=0;j<4;j++){int node=w.pn[j];k+=N[j]*w.k[j];tau+=N[j]*s.tau[node];for(int d=0;d<3;d++){gk[d]+=w.k[j]*w.g.g[j][d];gt[d]+=s.tau[node]*w.g.g[j][d];pos[d]+=N[j]*r.points[node][d];}}for(int j=0;j<12;j++)for(int d=0;d<3;d++){u[d]+=B[j].v[d]*w.u[j];for(int l=0;l<3;l++)gu[d][l]+=B[j].g[d][l]*w.u[j];}k=fmax(k,1e-12);tau=fmax(tau,1e-8);double om=1/tau,nu=r.p.nu,S2=0,div=0;for(int d=0;d<3;d++){gw[d]=-om*om*gt[d];div+=gu[d][d];for(int l=0;l<3;l++){double v=gu[d][l]+gu[l][d];S2+=.5*v*v;}}double dist=fmax(s.dist[(s.dist_offsets?s.dist_offsets[e]:27*e)+q],1e-8),d2=dist*dist,dk=dot(gk,gw),CD=fmax(2*.856*dk/om,1e-10),a11=sqrt(k)/(.09*om*dist),a12=500*nu/(d2*om),a13=4*.856*k/(CD*d2),a1=fmin(fmin(fmax(a11,a12),a13),10.),a2=fmin(fmax(2*a11,a12),10.),F1=tanh(a1*a1*a1*a1),F2=tanh(a2*a2),sk=.85*F1+1-F1,sw=.5*F1+.856*(1-F1),beta=.075*F1+.0828*(1-F1),gamma=5./9*F1+.44*(1-F1),nt=.31*k/fmax(.31*om,sqrt(S2)*F2),pm=fmax(0.,S2-2./3*div*div),pk=fmin(nt*pm,.9*k*om),op=gamma*(nt>1e-12*nu?pk/fmax(nt,1e-20):pm),cross=2*.856*(1-F1)*dk/om,D=nu+sw*nt,react=2*D*dot(gw,gw)*tau*tau+(op+fmax(cross,0.))*tau,src=beta+fmax(-cross,0.)*tau*tau;if(s.mode==0){D=nu+sk*nt;react=.09*om;src=pk;}if(!std::isfinite(nt+react+src)||!(D>0)){fail(r.err);return;}if(s.mode==2){for(int j=0;j<4;j++){num[j]+=wt*N[j]*nt;den[j]+=wt*N[j];}continue;}double tm=scalar_tau(u,w.g,D,react,r.p.formulation),adv[4];for(int j=0;j<4;j++)adv[j]=dot(u,w.g.g[j]);for(int j=0;j<4;j++){double test=N[j]+tm*adv[j];b[j]+=wt*test*src;for(int l=0;l<4;l++)a[4*j+l]+=wt*((D-(s.light?nu:0.))*dot(w.g.g[j],w.g.g[l])+test*(adv[l]+react*N[l]));}}
 for(int j=0;j<4;j++){int row=w.pn[j];if(s.mode==2){add(s.num+row,num[j]);add(s.den+row,den[j]);}else{add(s.rhs+row,b[j]);for(int l=0;l<4;l++)scatter(s.M,row,w.pn[l],a[4*j+l],r.err);}}}
 #ifdef NODALS_SCALAR_DIRECT
-template<int Group=-1> RD void element_direct(ScalarRequest s,int e){auto r=s.r;Work w;if(!load(r,e,w)){fail(r.err);return;}double a[16]={},b[4]={};
+// The MPI worker specializes the equation and provides prechecked, row-local
+// scatter offsets. Other callers retain the original generic CSR path.
+template<int Group=-1,int FixedMode=-1>
+RD void element_direct(ScalarRequest s,int e,const int* slots=nullptr,int owned=0){
+if(FixedMode>=0)s.mode=FixedMode;
+auto r=s.r;Work w;if(!load(r,e,w)){fail(r.err);return;}double a[16]={},b[4]={};
 const int nf=Group==0?0:(r.p.bf?w.nf:0);
 const bool light=Group==0?true:(Group==1?false:((s.light==1||s.light==3)&&!nf));
 const bool bubble=Group==0?false:(Group==1?true:nf!=0);
@@ -73,7 +78,17 @@ for(int q=0;q<(light?4:27);q++){
  k=fmax(k,1e-12);tau=fmax(tau,1e-8);double om=1/tau,nu=r.p.nu,S2=S20,div=div0;
  for(int d=0;d<3;d++)gw[d]=-om*om*gt[d];
  if(bubble){S2=0;div=0;for(int d=0;d<3;d++){div+=gu[d][d];for(int l=0;l<3;l++){double v=gu[d][l]+gu[l][d];S2+=.5*v*v;}}}double dist=fmax(s.dist[(s.dist_offsets?s.dist_offsets[e]:27*e)+q],1e-8),d2=dist*dist,dk=dot(gk,gw),CD=fmax(2*.856*dk/om,1e-10),a11=sqrt(k)/(.09*om*dist),a12=500*nu/(d2*om),a13=4*.856*k/(CD*d2),a1=fmin(fmin(fmax(a11,a12),a13),10.),a2=fmin(fmax(2*a11,a12),10.),F1=tanh(a1*a1*a1*a1),F2=tanh(a2*a2),sk=.85*F1+1-F1,sw=.5*F1+.856*(1-F1),beta=.075*F1+.0828*(1-F1),gamma=5./9*F1+.44*(1-F1),nt=.31*k/fmax(.31*om,(bubble?sqrt(S2):S0)*F2),pm=bubble?fmax(0.,S2-2./3*div*div):pm0,pk=fmin(nt*pm,.9*k*om),op=gamma*(nt>1e-12*nu?pk/fmax(nt,1e-20):pm),cross=2*.856*(1-F1)*dk/om,D=nu+sw*nt,react=2*D*dot(gw,gw)*tau*tau+(op+fmax(cross,0.))*tau,src=beta+fmax(-cross,0.)*tau*tau;if(s.mode==0){D=nu+sk*nt;react=.09*om;src=pk;}if(!std::isfinite(nt+react+src)||!(D>0)){fail(r.err);return;}double tm=scalar_tau(u,w.g,D,react,r.p.formulation),adv[4];for(int j=0;j<4;j++)adv[j]=dot(u,w.g.g[j]);for(int j=0;j<4;j++){double test=N[j]+tm*adv[j];b[j]+=wt*test*src;for(int l=0;l<4;l++)a[4*j+l]+=wt*((D-(s.light?nu:0.))*gg[j][l]+test*(adv[l]+react*N[l]));}}
-for(int j=0;j<4;j++){int row=w.pn[j];add(s.rhs+row,b[j]);for(int l=0;l<4;l++)scatter(s.M,row,w.pn[l],a[4*j+l],r.err);}}
+for(int j=0;j<4;j++){
+ int row=w.pn[j];
+ if(slots && row>=owned)continue;
+ add(s.rhs+row,b[j]);
+ for(int l=0;l<4;l++){
+  double v=a[4*j+l];
+  if(!slots)scatter(s.M,row,w.pn[l],v,r.err);
+  else if(!std::isfinite(v))fail(r.err);
+  else add(s.M.val+s.M.row[row]+slots[4*j+l],v);
+ }
+}}
 RK void scalar_direct_kernel(int n,ScalarRequest s){RLOOP(n)element_direct(s,i);}
 RK void scalar_interior_kernel(int n,ScalarRequest s,const int*ids){RLOOP(n)element_direct<0>(s,ids[i]);}
 RK void scalar_wall_kernel(int n,ScalarRequest s,const int*ids){RLOOP(n)element_direct<1>(s,ids[i]);}

@@ -22,7 +22,7 @@ def first_change(rows, tolerance):
     for step in rows:
         seconds += step["production_seconds"]
         change = max(step[key] for key in ("flow_change", "k_change", "tau_change"))
-        if step["it"] >= 20 and change < tolerance:
+        if step["it"] >= 20 and step.get("momentum_refresh",1) and change < tolerance:
             return step["it"], seconds
     return None, None
 
@@ -34,6 +34,7 @@ def main():
     p.add_argument("--steps", type=int, default=12)
     p.add_argument("--channel", nargs=3, type=int)
     p.add_argument("--sweep-order", choices=("local","colored"))
+    p.add_argument("--momentum-refresh-every", type=int)
     p.add_argument("--output",type=Path,default=Path("results/mpi_scale"))
     args = p.parse_args()
     if min(args.ranks)<1 or len(set(args.ranks))!=len(args.ranks) or args.steps<1:
@@ -49,11 +50,14 @@ def main():
             cmd += ["--channel",*map(str,args.channel)]
         if args.sweep_order:
             cmd += ["--sweep-order",args.sweep_order]
+        if args.momentum_refresh_every is not None:
+            cmd += ["--momentum-refresh-every",str(args.momentum_refresh_every)]
         subprocess.run(cmd,check=True)
         folder, = out.glob(f"mpi_{n:03d}_*")
         result = json.loads((folder/"result.json").read_text())
         steps = json.loads((folder/"history.json").read_text())
-        tolerance = json.loads((folder/"launch.case").read_text())["outer_rtol"]
+        case_cfg = json.loads((folder/"launch.case").read_text())
+        tolerance = case_cfg["outer_rtol"]
         first, elapsed = first_change(steps,tolerance)
         with np.load(folder/"checkpoint.npz") as cp:
             if reference is None:
@@ -64,7 +68,16 @@ def main():
         row = {key:result[key] for key in ("ranks","mean_ms","median_ms","total_seconds",
                "total_pcg","pressure_misses","scalar_misses","dp","yp","amg_levels","max_rank_rss_kib")}
         reuse = [s for s in steps if not s["amg_refresh"]]
+        def mean_stage(name, group):
+            return 1000*sum(s[name] for s in group)/len(group) if group else None
+        fresh = [s for s in steps if s["momentum_refresh"]]
+        lagged = [s for s in steps if not s["momentum_refresh"]]
         row.update(speedup=baseline/result["mean_ms"], relative_L2=errors,
+                   momentum_refresh_every=case_cfg["momentum_refresh_every"],
+                   bulk_ms=mean_stage("bulk_assembly_s",steps),
+                   wall_ms=mean_stage("wall_assembly_s",steps),
+                   fresh_assembly_ms=mean_stage("assembly_s",fresh),
+                   lagged_assembly_ms=mean_stage("assembly_s",lagged),
                    scalar_solver=result["scalar_solver"], sweep_order=result["sweep_order"],
                    outer_rtol=tolerance, first_change_step=first, production_to_change_s=elapsed,
                    reference_ranks=args.ranks[0], phase_mean_ms=means_ms(steps),
@@ -89,8 +102,14 @@ def main():
     print("Ranks   Mom asm   Schur+u       AMG   PCG+corr     k asm   k solve   tau asm tau solve   Project")
     for r in runs:
         print(f"{r['ranks']:5d}" + "".join(f"{r['phase_mean_ms'][k[:-2]]:10.3f}" for k in STAGES))
+    print("Momentum assembly (ms). Bulk and wall times exclude wall tau exchange and initial norms.")
+    print("Ranks   Bulk mean   BF3 + traction   Full step   Lagged step")
+    for r in runs:
+        lag = "-" if r["lagged_assembly_ms"] is None else f"{r['lagged_assembly_ms']:.3f}"
+        print(f"{r['ranks']:5d} {r['bulk_ms']:11.3f} {r['wall_ms']:16.3f} "
+              f"{r['fresh_assembly_ms']:11.3f} {lag:>13}")
     if args.steps >= 20:
-        print(f"First step with all field changes below {runs[0]['outer_rtol']:g}, from step 20. "
+        print(f"First full momentum update with all field changes below {runs[0]['outer_rtol']:g}, from step 20. "
               "Production time excludes setup outside the loop, diagnostics and output.")
         for r in runs:
             reached = (f"step {r['first_change_step']}, {r['production_to_change_s']:.3f} s"

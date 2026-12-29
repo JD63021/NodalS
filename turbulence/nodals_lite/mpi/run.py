@@ -62,6 +62,7 @@ def run(c):
     if not binary.is_file():
         raise RuntimeError("Run bash mpi/build.sh first")
     print(f"GS order {c['sweep_order']}, momentum {c['momentum_sweeps']} sweeps, "
+          f"interior refresh every {c['momentum_refresh_every']}, "
           f"pressure PCG rtol {c['pressure_rtol']:g} cap {c['pressure_maxiter']}, "
           + (f"fixed k/tau sweeps {c['k_sweeps']}/{c['tau_sweeps']}" if fgs else
              f"k/tau BiCGStab rtol {c['scalar_rtol']:g}"),flush=True)
@@ -96,7 +97,7 @@ def run(c):
                         row = json.loads(line[5:])
                         history.append(row)
                         if row["it"] == 1:
-                            if "momentum_sweeps" not in row:
+                            if "momentum_refresh" not in row:
                                 raise RuntimeError("Old MPI executable. Rebuild with bash mpi/build.sh")
                             base = np.array([row["base_mom"],row["base_cont"]])
                         if row["checkpoint"] or row["vtu"]:
@@ -148,6 +149,7 @@ def main():
     p.add_argument("case",type=Path,nargs="?",default=ROOT/"mpi/channel.case")
     p.add_argument("--ranks",type=int)
     p.add_argument("--sweep-order", choices=("local","colored"))
+    p.add_argument("--momentum-refresh-every",type=int)
     p.add_argument("--steps",type=int,help="Override the case and run this many fixed iterations")
     p.add_argument("--output")
     p.add_argument("--restart")
@@ -173,7 +175,7 @@ def main():
         c["channel"] = a.channel
     if a.restart:
         c["restart_checkpoint"] = a.restart
-    for key in ("ranks","output","vtu_every","sweep_order"):
+    for key in ("ranks","output","vtu_every","sweep_order","momentum_refresh_every"):
         if getattr(a,key) is not None:
             c[key] = getattr(a,key)
     for key in ("mesh","output","restart_checkpoint","potential_initial_file"):

@@ -4,15 +4,15 @@
 namespace dist {
 struct Options {
     bool local,refresh_fine;
-    int k_sweeps,tau_sweeps;
+    int k_sweeps,tau_sweeps,momentum_interval;
     int steps,fixed,sweeps,pcap,scap,interval,smoothing,report,checkpoint,vtu,restart;
     double ur,flow,damp,alpha,ptol,stol,outer,global_tol,omega;
     double origin=0,length=0;
     Triple axis{};
     void read(std::ifstream& in,tet::Params& p) {
         std::string version;
-        in >> version >> local >> k_sweeps >> tau_sweeps >> refresh_fine;
-        require(version=="MPI2" && ((k_sweeps==0 && tau_sweeps==0) ||
+        in >> version >> local >> k_sweeps >> tau_sweeps >> refresh_fine >> momentum_interval;
+        require(in && version=="MPI3" && momentum_interval>=1 && ((k_sweeps==0 && tau_sweeps==0) ||
                 (k_sweeps>0 && tau_sweeps>0)),"incompatible MPI case or sweep counts");
         in >> steps >> fixed >> sweeps >> pcap >> scap >> interval >> smoothing
            >> report >> checkpoint >> vtu >> restart

@@ -4,6 +4,66 @@
 #include "solver.hpp"
 #include <iostream>
 namespace dist {
+// Compare every flow block and wall load on a skew tet. Exercise each
+// possible single wall orientation and the multi-face fallback.
+void test_assembly(int mask,int formulation) {
+    Mesh h;
+    h.n=h.m=4;
+    h.ne=1;
+    h.physics={1.e-5,.7,.9,.8,1,formulation};
+    h.points={{{0,0,0}},{{.9,.3,-.1}},{{.1,.6,.2}},{{-.1,.1,.8}}};
+    h.cells={{{0,1,2,3},mask}};
+    h.u={.8,.4,.6,.7,.1,-.3,.2,-.1,-.1,.2,.12,-.22};
+    h.nut={.001,.0001,.003,.0012};
+    h.k={.01,.02,.003,.009};
+    h.ws.resize(4);
+    h.woff={0};
+    h.f.resize(12);
+    vector<Ids> graph(4,Ids{0,1,2,3});
+    h.A.make(graph,3,3);
+    h.B.make(graph,1,3);
+    h.D.make(graph,1,3);
+    h.G.make(graph,3,1);
+    h.C.make(graph);
+    h.assemble(true);
+    h.D.v=h.B.v;
+    h.G.v=h.staticG;
+    auto r=h.request();
+    r.fast_interior=2;
+    r.variant=1;
+    r.wall_offsets=h.woff.data();
+    tet::assemble_cpu(r);
+    require(!h.err,"reference assembly failed");
+    Vec a=h.A.v,d=h.D.v,g=h.G.v,c=h.C.v,f=h.f;
+    auto check=[](const Vec& x,const Vec& y) {
+        for(size_t i=0;i<x.size();i++)
+            require(std::abs(x[i]-y[i])<2.e-13*(1.+std::abs(x[i])),"element assembly mismatch");
+    };
+    h.assemble(false,true,true);
+    for(int pass=0;pass<2;pass++) {
+        if(pass) h.assemble(false,false);
+        check(a,h.A.v); check(d,h.D.v); check(g,h.G.v); check(c,h.C.v); check(f,h.f);
+    }
+    if(!mask) {
+        // A uniform wind increment du in x and a viscosity increment dnu
+        // have an analytic Galerkin increment. Only the three diagonal
+        // blocks should change when the stabilization is held fixed.
+        double du=.31,dnu=.002;
+        tet::Geo geo;
+        require(tet::geometry(h.points.data(),geo,formulation),"bad test geometry");
+        for(int i=0;i<4;i++) {
+            h.u[i]+=du;
+            h.nut[i]+=dnu;
+            for(int j=0;j<4;j++) {
+                double delta=geo.vol*(du*.25*geo.g[j][0]+dnu*tet::dot(geo.g[i],geo.g[j]));
+                for(int axis=0;axis<3;axis++) a[12*(4*axis+i)+4*axis+j]+=delta;
+            }
+        }
+        h.assemble(false,false);
+        check(a,h.A.v); check(d,h.D.v); check(g,h.G.v); check(c,h.C.v);
+    }
+}
+
 void test(bool local) {
     Mesh h;
     h.n=4;
@@ -93,6 +153,9 @@ int main(int argc,char** argv) {
     MPI_Comm_size(MPI_COMM_WORLD,&dist::size);
     MPI_Comm_rank(MPI_COMM_WORLD,&dist::rank);
     try {
+        for(int mode:{0,tet::LEGACY_METRIC|tet::ALGEBRAIC_TAU|tet::LEGACY_QUADRATURE})
+            for(int mask:{0,1,2,4,8,3}) dist::test_assembly(mask,mode);
+        if(!dist::rank) std::cout<<"Flow assembly matches the native operators."<<std::endl;
         for(bool local:{false,true}) dist::test(local);
         if(!dist::rank) std::cout<<"Both sweep orders match the serial reference."<<std::endl;
     } catch(const std::exception& e) {

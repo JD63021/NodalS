@@ -101,7 +101,8 @@ int run(const std::string& dir) {
         Record log;
         log.put("it",step);
         double start=MPI_Wtime();
-        h.assemble();
+        bool update=(step-1)%cfg.momentum_interval==0;
+        h.assemble(false,update,update && cfg.momentum_interval>1);
         h.wall_tau();
         if(step==1) {
             base=h.norms();
@@ -134,12 +135,17 @@ int run(const std::string& dir) {
         h.project(cfg.ur);
         double end=MPI_Wtime();
         double timing[]={end-start,a-start,b-a,c-b,d-c,e-d,end-e,
-                         k_assembled-d,k_solved-k_assembled,tau_assembled-k_solved,e-tau_assembled};
-        reduce(timing,11,MPI_MAX);
+                         k_assembled-d,k_solved-k_assembled,tau_assembled-k_solved,e-tau_assembled,
+                         h.bulk_seconds,h.wall_seconds};
+        constexpr int nt=sizeof(timing)/sizeof(timing[0]);
+        reduce(timing,nt,MPI_MAX);
         const char* labels[]={"production_seconds","assembly_s","schur_predictor_s","amg_setup_s",
                               "pressure_correction_s","transport_s","projection_s",
-                              "k_assembly_s","k_solve_s","tau_assembly_s","tau_solve_s"};
-        for(int j=0;j<11;j++) log.put(labels[j],timing[j]);
+                              "k_assembly_s","k_solve_s","tau_assembly_s","tau_solve_s",
+                              "bulk_assembly_s","wall_assembly_s"};
+        static_assert(sizeof(labels)/sizeof(labels[0])==nt);
+        for(int j=0;j<nt;j++) log.put(labels[j],timing[j]);
+        log.put("momentum_refresh",int(update));
         log.put("amg_refresh",int(refresh));
         log.put("amg_fine_only",int(!refresh && cfg.refresh_fine));
         log.put("momentum_sweeps",cfg.sweeps);
@@ -160,7 +166,7 @@ int run(const std::string& dir) {
         log.put("flow_change",flow);
         log.put("k_change",kc);
         log.put("tau_change",tc);
-        bool candidate=!cfg.fixed && step>=20 && std::max({flow,kc,tc})<cfg.outer;
+        bool candidate=!cfg.fixed && update && step>=20 && std::max({flow,kc,tc})<cfg.outer;
         bool converged=false;
         if(step==1 || step%cfg.report==0 || step==cfg.steps || candidate) {
             double before=MPI_Wtime();

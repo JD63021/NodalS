@@ -3,6 +3,7 @@
 // Use the actual M5 element implementations directly, avoiding host ABI copies.
 #include "../src/rans_native.cpp"
 #include "../src/nodal_blocks.hpp"
+#include "assembly.hpp"
 #include <fstream>
 #include <iostream>
 
@@ -124,66 +125,147 @@ struct Mesh {
                 A.csr(3*m),B.csr(3*m),D.csr(3*m),G.csr(m),C.csr(m),
                 f.data(),ws.data(),&err};
     }
-    // The bulk element uses the upstream integrated moment formula directly.
-    // Scatter one nodal pair at a time into the four changing blocks. A cached
-    // slot replaces the per-entry CSR searches and the 304-way dispatch.
+    // The scalar nodal graph and scatter offsets serve all components and
+    // both scalar equations. Only owned rows receive volume contributions.
     vector<std::array<int,16>> slots;
-    template<bool wall_cell>
-    void dynamic_cell(const tet::Request& r,int e) {
+    Ids wall_cells,interior;
+    Vec transport;
+    double bulk_seconds=0,wall_seconds=0;
+    struct Frozen { Vec a,d,g,c; } frozen;
+
+    template<bool refresh>
+    void bulk_cell(const tet::Request& r,int e) {
         tet::Work w;
         require(tet::load(r,e,w),"invalid tetrahedron");
-        double sum[tet::entries];
-        tet::MomentData data;
-        if constexpr(wall_cell) {
-            require(tet::lr_cpu(r,w,sum),"invalid BF3 operator");
-        } else {
-            tet::MomentQuad z[4];
-            for(int q=0;q<4;q++) require(tet::moment_q(r,w,q,z[q]),"invalid momentum moments");
-            for(int q=0;q<16;q++) tet::moment_pair(w,z,data,q);
+        const auto& g=w.g;
+        TransportPair shared(w);
+        tet::MomentQuad z[4];
+        double tm=0,tc=0,adv_tm[4]={},strong[4][3][3];
+        if constexpr(refresh) {
+            tet::V gn{};
+            for(int q=0;q<4;q++) {
+                require(tet::moment_q(r,w,q,z[q]),"invalid momentum moments");
+                tm+=z[q].tm;
+                tc+=z[q].tc;
+                for(int a=0;a<3;a++) gn[a]+=w.nut[q]*g.g[q][a];
+                for(int i=0;i<4;i++) adv_tm[i]+=z[q].tm*z[q].adv[i];
+            }
+            // The viscosity-gradient part of the strong residual only
+            // depends on the trial function. Share it between SUPG and PSPG.
+            for(int j=0;j<4;j++) {
+                auto gj=g.g[j];
+                double v=tet::dot(gn,gj);
+                for(int a=0;a<3;a++) for(int b=0;b<3;b++)
+                    strong[j][a][b]=-(a==b?v:0.)-gn[b]*gj[a]+2./3*gn[a]*gj[b];
+            }
         }
-        auto value=[&](int k) {
-            if constexpr(wall_cell) return sum[k];
-            else return tet::moment_entry(r,w,data,k);
-        };
+        for(int i=0;i<4;i++) {
+            int row=w.pn[i];
+            if(row>=n) continue;
+            int start=C.row[row],width=C.row[row+1]-start;
+            auto gi=g.g[i];
+            for(int j=0;j<4;j++) {
+                int offset=slots[e][4*i+j],pos=start+offset;
+                auto gj=g.g[j];
+                double gg=tet::dot(gi,gj);
+                transport[pos]+=shared.value(g,i,j,gg);
+                if constexpr(refresh) {
+                    double streamline=0;
+                    for(int q=0;q<4;q++) streamline+=z[q].tm*z[q].adv[i]*z[q].adv[j];
+                    streamline*=physics.supg;
+                    C.v[pos]+=physics.pspg*tm*gg;
+                    double supg=physics.supg*adv_tm[i];
+                    for(int a=0;a<3;a++) {
+                        double visc=0;
+                        for(int b=0;b<3;b++) visc+=gi[b]*strong[j][b][a];
+                        D.v[D.row[row]+a*width+offset]-=physics.pspg*(gi[a]*adv_tm[j]+tm*visc);
+                        int urow=a*m+row;
+                        G.v[G.row[urow]+offset]+=supg*gj[a];
+                        double* dest=A.v.data()+A.row[urow]+offset;
+                        for(int b=0;b<3;b++) {
+                            double cross=gi[b]*gj[a]-2./3*gi[a]*gj[b];
+                            dest[b*width]+=shared.viscosity*cross+(a==b?streamline:0.)
+                                +physics.gd*tc*gi[a]*gj[b]+supg*strong[j][a][b];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    void wall_cell(const tet::Request& r,int e) {
+        tet::Work w;
+        require(tet::load(r,e,w),"invalid wall tetrahedron");
+        double sum[tet::entries];
+        require(w.nf==1?single_wall(r,w,sum):tet::lr_cpu(r,w,sum),"invalid BF3 operator");
         for(int i=0;i<4;i++) {
             int node=w.pn[i];
             if(node>=n) continue;
             int width=C.row[node+1]-C.row[node];
             for(int j=0;j<4;j++) {
                 int pos=slots[e][4*i+j];
-                C.v[C.row[node]+pos]+=value(288+4*i+j);
+                C.v[C.row[node]+pos]+=sum[288+4*i+j];
                 for(int a=0;a<3;a++) {
                     int row=a*m+node;
                     int local=4*a+i;
-                    D.v[D.row[node]+a*width+pos]+=value(192+12*i+4*a+j);
-                    G.v[G.row[row]+pos]+=value(240+4*local+j);
+                    D.v[D.row[node]+a*width+pos]+=sum[192+12*i+4*a+j];
+                    G.v[G.row[row]+pos]+=sum[240+4*local+j];
                     for(int b=0;b<3;b++)
-                        A.v[A.row[row]+b*width+pos]+=value(12*local+4*b+j);
+                        A.v[A.row[row]+b*width+pos]+=sum[12*local+4*b+j];
                 }
             }
         }
+        std::copy_n(slots[e].data(),16,w.slot);
+        for(int face=0;face<w.nf;face++)
+            tet::wall_apply(r,w,face,tet::wall_evaluate(r,w,e,face));
     }
-    void assemble(bool init=false) {
+
+    // A diagnostic assembly always uses current fields. The cache only
+    // changes on scheduled production refreshes, independent of reporting.
+    void assemble(bool init=false,bool refresh=true,bool save=false) {
         auto r=request();
         r.fast_interior=2;
         r.variant=init?2:1;
         r.wall_offsets=woff.data();
         if(!init) {
-            A.v=staticA;
-            D.v=B.v;
-            G.v=staticG;
-            std::fill(C.v.begin(),C.v.end(),0.);
+            const double start=MPI_Wtime();
+            std::fill(transport.begin(),transport.end(),0.);
             std::fill(f.begin(),f.end(),0.);
-            for(int e=0;e<ne;e++) {
-                if(cells[e].mask) dynamic_cell<true>(r,e);
-                else dynamic_cell<false>(r,e);
+            if(refresh) {
+                // Keep the CSR pointers held by r valid during wall scatter.
+                std::copy(staticA.begin(),staticA.end(),A.v.begin());
+                std::copy(B.v.begin(),B.v.end(),D.v.begin());
+                std::copy(staticG.begin(),staticG.end(),G.v.begin());
+                std::fill(C.v.begin(),C.v.end(),0.);
+                for(int e:interior) bulk_cell<true>(r,e);
+                if(save) {
+                    frozen.a=A.v;
+                    frozen.d=D.v;
+                    frozen.g=G.v;
+                    frozen.c=C.v;
+                }
+            } else {
+                require(!frozen.a.empty(),"missing momentum cache");
+                std::copy(frozen.a.begin(),frozen.a.end(),A.v.begin());
+                std::copy(frozen.d.begin(),frozen.d.end(),D.v.begin());
+                std::copy(frozen.g.begin(),frozen.g.end(),G.v.begin());
+                std::copy(frozen.c.begin(),frozen.c.end(),C.v.begin());
+                for(int e:interior) bulk_cell<false>(r,e);
             }
-            for(int e=0;e<ne;e++) if(cells[e].mask) {
-                tet::wall_state_cell(r,e);
-                tet::wall_apply_cell(r,e);
+            for(int i=0;i<n;i++) {
+                int start=C.row[i],width=C.row[i+1]-start;
+                for(int a=0;a<3;a++) {
+                    double* diagonal=A.v.data()+A.row[a*m+i]+a*width;
+                    for(int j=0;j<width;j++) diagonal[j]+=transport[start+j];
+                }
             }
+            const double split=MPI_Wtime();
+            for(int e:wall_cells) wall_cell(r,e);
+            bulk_seconds=split-start;
+            wall_seconds=MPI_Wtime()-split;
             require(!err,"flow assembly failed");
         } else {
+            transport.resize(C.row[n]);
+            for(int e=0;e<ne;e++) (cells[e].mask?wall_cells:interior).push_back(e);
             tet::assemble_cpu(r);
             require(!err,"static assembly failed");
             slots.resize(ne);
@@ -210,16 +292,19 @@ struct Mesh {
             }
         }
     }
+    template<int mode>
+    void assemble_scalar(const rn::ScalarRequest& s) {
+        for(int e:interior) rn::element_direct<0,mode>(s,e,slots[e].data(),n);
+        for(int e:wall_cells) rn::element_direct<1,mode>(s,e,slots[e].data(),n);
+    }
     void scalar(int mode) {
         if(mode!=3) M.v=staticM;
         std::fill(load.begin(),load.end(),0.);
         rn::ScalarRequest s{request(),tau.data(),dist.data(),M.csr(m),load.data(),
                             nullptr,nullptr,mode,1,off.data()};
-        for(int e=0;e<ne;e++) {
-            if(mode==3) rn::element(s,e);
-            else if(cells[e].mask) rn::element_direct<1>(s,e);
-            else rn::element_direct<0>(s,e);
-        }
+        if(mode==3) for(int e=0;e<ne;e++) rn::element(s,e);
+        else if(mode==0) assemble_scalar<0>(s);
+        else assemble_scalar<1>(s);
         require(!err,"SST assembly failed");
         if(mode==3) staticM=M.v;
     }

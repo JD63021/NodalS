@@ -1,6 +1,6 @@
 # NodalS Lite MPI CPU solver
 
-This experimental backend runs steady, incompressible tetrahedral SST RANS with coupled P1 velocity, continuous P1 pressure, BF3 wall correction and reciprocal omega (tau). It builds on the [OpenMP CPU branch](https://github.com/JD63021/NodalS/commit/f4b0b17c344823cb1c843052f2f55a9ade098188). The original OpenMP and CUDA sources and build locations are unchanged.
+This experimental backend runs steady, incompressible tetrahedral SST RANS with coupled P1 velocity, continuous P1 pressure, BF3 wall correction and reciprocal omega (tau). It builds on the [OpenMP CPU branch](https://github.com/JD63021/NodalS/commit/f4b0b17c344823cb1c843052f2f55a9ade098188). The shared scalar routine has an optional MPI specialization. Existing OpenMP and CUDA callers keep their default implementation and build locations.
 
 ## Build and run
 
@@ -55,7 +55,7 @@ Both cases retain one SIMPLE correction, momentum damping 0.9, pressure relaxati
 - `scalar_solver=fgs-fixed` requires positive `k_sweeps` and `tau_sweeps`. Linear residual ratios are measured before limiting and relaxation. They are diagnostic and can exceed one. The JSON value of `scalar_misses` is null. The original default for cases without a solver selection is `bicgstab`.
 - `scale.py` prints mean stage times in milliseconds. `phase_mean_ms` includes initial AMG setup and all updates. `reuse_mean_ms` excludes full refresh steps. Each phase uses its own slowest rank, so the columns may sum to more than the total. The pressure column includes PCG, AMG applications and the flow correction. The Schur column includes the momentum predictor.
 
-Twelve steps measure throughput. For runs of at least 20 steps, `scale.py` also reports the first iteration with all three field changes below `outer_rtol` and the elapsed production time to that point. This check excludes the optional global residual criterion. Check longer runs on the same mesh for field agreement, nonlinear residuals and net flux before selecting a production configuration.
+Twelve steps measure throughput. For runs of at least 20 steps, `scale.py` also reports the first full momentum update with all three field changes below `outer_rtol` and the elapsed production time to that point. This check excludes the optional global residual criterion. Check longer runs on the same mesh for field agreement, nonlinear residuals and net flux before selecting a production configuration.
 
 ```bash
 for c in channel_fgs channel; do
@@ -63,10 +63,29 @@ for c in channel_fgs channel; do
 done
 ```
 
+## Shared momentum assembly
+
+The Picard predictor holds the advecting velocity and viscosity fixed during a linear solve. Convection of the unknown velocity and the vector Laplacian are implicit. On interior tetrahedra the solver builds one scalar convection–diffusion contribution per node pair and adds it to the x, y and z diagonal blocks. Molecular diffusion is static. The wind and turbulent vector diffusion use the latest available fields every iteration. The predictor still solves coupled 3×3 nodal blocks, including the cross-component stresses.
+
+The single-wall BF3 kernel shares viscous contractions across components and both bubble coupling directions. Multiple wall faces use the original kernel. Momentum, k and τ use the same precomputed scatter offsets. The two turbulence matrices are assembled separately with their current coefficients.
+
+`momentum_refresh_every` defaults to 1. With `--momentum-refresh-every 2`, steps 1, 3, 5 and so on rebuild the interior transpose-gradient and trace stresses, grad-div, SUPG and PSPG terms, including stabilized velocity–pressure couplings. Intermediate steps keep these contributions in the matrix with the last refreshed coefficients. The wall elements, traction, wall τ, Schur approximation, pressure solve, k, τ and eddy-viscosity projection all run every step. AMG has its own refresh schedule.
+
+A restart always begins with a full update. Diagnostic residuals use a fresh assembly without changing the cache. Automatic stopping is checked only on a full update. Intervals above one allocate another copy of the four local flow blocks, about 16 doubles per local scalar matrix entry. Large intervals can affect convergence. Compare the same rank count, residuals and pressure drop before choosing an interval.
+
+```bash
+for interval in 1 2; do
+    python3 -u mpi/scale.py mpi/channel_fgs.case --steps 12 --ranks 1 2 4 8 16 \
+        --momentum-refresh-every "$interval"
+done
+```
+
+The momentum table splits the mean into interior and BF3 wall work, and reports the mean total assembly time for full and lagged updates separately. Only the total includes wall τ exchange and initial residual norms. Phase maxima can occur on different ranks. The per-step history records `momentum_refresh`, `bulk_assembly_s` and `wall_assembly_s`.
+
 ## Controls and output
 
 - `ranks` or `--ranks` sets MPI processes. `MPIEXEC` changes the launcher executable. `MPIEXEC_FLAGS` supplies extra launcher options.
-- `--steps N` forces N additional outer iterations. Otherwise the case controls stopping. With `fixed_iterations=false`, the solver checks flow, k and tau relative changes from iteration 20 onward. A non-null `global_rtol` also checks both reassembled nonlinear residuals. Exit code 3 means the iteration cap was reached. A uniform initial flow can have almost zero initial continuity residual. Check `nonlinear_cont_abs` before interpreting a large normalized ratio.
+- `--steps N` forces N additional outer iterations. Otherwise the case controls stopping. With `fixed_iterations=false`, the solver checks flow, k and tau relative changes on full momentum updates from iteration 20 onward. A non-null `global_rtol` also checks both reassembled nonlinear residuals. Exit code 3 means the iteration cap was reached. A uniform initial flow can have almost zero initial continuity residual. Check `nonlinear_cont_abs` before interpreting a large normalized ratio.
 - `pressure_rtol` and the BiCGStab control `scalar_rtol` are relative to the initial linear residual. True residuals are recomputed before relaxing or limiting the solution.
 - `amg_rebuild_every` selects the numeric refresh interval, default 10. The first iteration builds the transfers. Iterations 11, 21 and so on update every level using the same transfers. Set the interval to 1 for a numeric refresh every iteration. The current Schur operator is assembled every iteration. The cached hierarchy only preconditions PCG.
 - `amg_refresh_fine=true` updates the fine preconditioner matrix and smoothing weights between full numeric updates. Coarse matrices keep their previous values until the next scheduled update. Transfers are reused in both modes.
@@ -78,7 +97,7 @@ done
 
 The launcher orients tetrahedra, validates boundary tags, computes exact nearest-wall distances, colors the free-node graph and partitions nodes by weighted recursive coordinate bisection. Each rank reads its own subset of incident cells. Elements crossing partitions are evaluated on each incident rank so each owner assembles complete rows. The reported interface overhead counts these extra cell evaluations. Mesh preprocessing and final NPZ/VTU writing use a single Python process and require host memory for the complete mesh. Use a shared output directory if running across nodes. Testing covered one CPU host.
 
-Each worker uses the original interior moments, FP32 BF3 wall volume kernels, FP64 wall laws, accumulation, k/tau transport and viscosity projection. Interior scatter slots, static operators and lumped mass are cached. The momentum predictor uses block Gauss–Seidel. Fixed scalar sweeps exchange interface data and combine residual and change diagnostics in one reduction per scalar. BiCGStab uses distributed matrix-vector products and global reductions. The driver currently supports one SIMPLE correction per outer iteration, the block momentum Schur approximation, and wall/inlet/outlet tags. Slip, thermal and generalized multiport configurations have separate solver paths in the project and are outside this implementation.
+Each worker uses the same interior moment formulas, FP32 BF3 wall volume kernels, FP64 wall laws, accumulation, k/tau transport and viscosity projection. Interior scatter slots, static operators and lumped mass are cached. The momentum predictor uses block Gauss–Seidel. Fixed scalar sweeps exchange interface data and combine residual and change diagnostics in one reduction per scalar. BiCGStab uses distributed matrix-vector products and global reductions. The driver currently supports one SIMPLE correction per outer iteration, the block momentum Schur approximation, and wall/inlet/outlet tags. Slip, thermal and generalized multiport configurations have separate solver paths in the project and are outside this implementation.
 
 For pressure correction, B denotes the free-velocity divergence operator, Q the inverse of the symmetric part of each free nodal 3×3 momentum block, and C the PSPG pressure block. Each rank assembles owned rows of `C + B Q Bᵀ` with imported remote stencils. AMG uses parallel maximal-independent-set aggregation, smoothed interpolation with at most four entries per row, transpose restriction and distributed Galerkin products. The FP64 V-cycle exchanges ghost values on every distributed level. Only the terminal system of at most 80 unknowns is replicated for Cholesky. Full fields are gathered for requested output. The aggregation and precision differ from M5, so iteration counts and roundoff can differ.
 
@@ -93,9 +112,21 @@ python3 mpi/verify.py --ranks 8
 python3 mpi/verify.py --fgs --ranks 4
 ```
 
-The sweep test compares both orderings with an independent serial calculation, including fixed values and true scalar residuals. The AMG test checks transfer adjointness, Galerkin products, reuse, fine and full numeric refresh and true residuals for a known solution. It also exercises a rank with no rows. The RANS test compares all five fields against one rank, verifies refresh cadence, reads the output and repartitions a restart. The `--fgs` test bounds each colored field's relative L2 rank difference by the channel's outer tolerance of 0.001. It checks local repeatability at fixed ownership to 1e-12 with unequal k and τ sweep counts. The original tight test keeps its 1e-5 bound. To compare with an M5 channel checkpoint, use `--steps 60 --reference PATH` with the matching settings.
+The sweep test compares all flow blocks and the wall load with native assembly on a skew tetrahedron with zero, one and two wall faces. It also compares both orderings with an independent serial calculation, including fixed values and true scalar residuals. The AMG test checks transfer adjointness, Galerkin products, reuse, fine and full numeric refresh and true residuals for a known solution. It also exercises a rank with no rows. The RANS test compares all five fields against one rank, verifies refresh cadence, reads the output and repartitions a restart. The `--fgs` test bounds each colored field's relative L2 rank difference by the channel's outer tolerance of 0.001. It checks local repeatability at fixed ownership to 1e-12 with unequal k and τ sweep counts, independent momentum and AMG refresh intervals, and different diagnostic frequencies. The original tight test keeps its 1e-5 bound. To compare with an M5 channel checkpoint, use `--steps 60 --reference PATH` with the matching settings.
 
-### Inexact comparison on 115,200 tetrahedra
+### Assembly check on 115,200 tetrahedra
+
+Two 12-step runs per setting used the same partitions on four pinned virtual CPUs. The order was previous, full, two-step, two-step, full, previous. The values below are mean milliseconds per iteration over the two runs. Each run used 61 pressure iterations. Host scheduling varies, so benchmark the target CPU separately.
+
+| Local forward sweeps | Momentum assembly | k assembly | τ assembly | Total production |
+| --- | ---: | ---: | ---: | ---: |
+| [Previous](https://github.com/JD63021/NodalS/commit/e88d10daf117db9669e41f470f8dcd8047ae2e5e) | 224.72 | 52.99 | 63.78 | 462.97 |
+| Shared, full refresh | 98.18 | 43.07 | 49.81 | 310.79 |
+| Shared, two-step refresh | 89.50 | 45.83 | 50.90 | 298.51 |
+
+The full-refresh code changes floating-point summation order, which can change AMG coarsening and pressure iteration counts. With four ranks and local sweeps, the earlier implementation, the shared assembly with full refresh and the two-step refresh all reached the 0.001 field-change threshold at step 115. In 200 fixed iterations the three runs took 805, 805 and 802 PCG iterations respectively with zero pressure misses. At step 200 the largest relative L2 field difference between the two new settings was 4.1e-7 in k. Pressure drop differed by about 0.18% at step 12 and less than 0.00001% at step 200. This test covers one channel and one partition.
+
+### Earlier inexact comparison before shared assembly
 
 On four pinned virtual CPUs, separate 60-step runs averaged 332.5 ms per iteration for the tight case, 294.8 ms for local forward sweeps and 298.9 ms for colored sweeps. Hardware availability varies on this host. These are production iteration timings, including AMG updates. In longer runs, the tight and local schemes first crossed the 0.001 field-change threshold at steps 102 and 115 respectively. Compare elapsed time to the same criterion on the target machine.
 
