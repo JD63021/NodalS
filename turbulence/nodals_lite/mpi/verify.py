@@ -25,9 +25,11 @@ def compare(a, b, limit):
                 raise RuntimeError(f"{k} rank or baseline discrepancy")
 
 
-def launch(case, tmp, ranks, steps, restart=None):
+def launch(case, tmp, ranks, steps, restart=None, pressure_mode=None):
     args = [sys.executable, str(ROOT/"mpi/run.py"), str(case), "--ranks", str(ranks),
             "--steps", str(steps), "--output", str(tmp), "--vtu-every", str(steps)]
+    if pressure_mode:
+        args.extend(["--pressure-mode",pressure_mode,"--pressure-profile"])
     if restart:
         args.extend(["--restart", str(restart)])
     subprocess.run(args,check=True)
@@ -42,6 +44,15 @@ def launch(case, tmp, ranks, steps, restart=None):
         for key in FIELDS:
             if not np.isfinite(cp[key]).all():
                 raise RuntimeError("Nonfinite solution")
+    if pressure_mode:
+        if result["pressure_mode"] != pressure_mode:
+            raise RuntimeError("Wrong pressure mode")
+        levels = result["pressure_profile"]["levels"]
+        if [l["rows"] for l in levels] != result["amg_levels"]:
+            raise RuntimeError("Incomplete pressure level profile")
+        for level in levels:
+            if not 0 < level["stored"] <= level["nnz"]:
+                raise RuntimeError("Invalid pressure operator storage count")
     if result["pressure_misses"] or result["scalar_misses"]:
         raise RuntimeError("True residual missed tolerance")
     if [r["it"] for r in history if r["amg_refresh"]] != list(range(1,steps+1,cfg["amg_rebuild_every"])):
@@ -74,6 +85,7 @@ def main():
     parser.add_argument("--steps",type=int,default=12)
     parser.add_argument("--fgs",action="store_true",help="Check both sweep orders on the 115200-tet channel")
     parser.add_argument("--reference",type=Path,help="M5 checkpoint for the same channel and step count")
+    parser.add_argument("--pressure",action="store_true",help="Compare pressure modes at fixed ownership")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         out = Path(temp)
@@ -91,6 +103,11 @@ def main():
         many = launch(case,out,args.ranks,args.steps)
         print("One vs multiple ranks")
         compare(one,many,rank_limit)
+        if args.pressure:
+            for mode in ("overlap","compact"):
+                other = launch(case,out,args.ranks,args.steps,pressure_mode=mode)
+                print(f"Baseline vs {mode} on {args.ranks} ranks")
+                compare(many,other,1.e-5)
         if args.reference:
             print("M5 vs MPI")
             compare(args.reference,many,1.e-5)

@@ -1,5 +1,5 @@
 #pragma once
-#include "distributed.hpp"
+#include "pressure_ops.hpp"
 
 namespace dist {
 // Deterministic priorities use the original mesh IDs, including on coarse grids.
@@ -12,6 +12,10 @@ inline uint32_t priority(uint32_t x) {
 
 struct Level {
     Matrix A,P,R,AP;
+    PressureMode mode=PressureMode::baseline;
+    PressureRows rows,prolong,restrict_rows;
+    SymmetricSweep packed;
+    double self_seconds=0,wait_seconds=0;
     Product ap,rap;
     Vec diag,weight,b,x,residual,tmp,dense,work;
     std::unique_ptr<Level> coarse;
@@ -144,7 +148,7 @@ struct Level {
             dense[i*m+j]=i==j?std::sqrt(v):v/dense[j*m+j];
         }
     }
-    void update_smoother() {
+    void update_smoother(bool build=false) {
         int n=A.rows.n;
         diag.resize(n);
         weight.resize(n);
@@ -161,16 +165,23 @@ struct Level {
             diag[i]=d;
             weight[i]=omega/l1;
         }
+        if(build && mode!=PressureMode::baseline) rows.build(A);
         if(A.rows.total<=80) {factor();return;}
+        if(mode==PressureMode::compact) packed.update(A,build);
     }
     void update(bool build,const Ids& original={}) {
-        update_smoother();
+        update_smoother(build);
         if(A.rows.total<=80) return;
         Ids seeds;
         if(build) {
             seeds=interpolation(original);
             R=transpose(P);
+            if(mode!=PressureMode::baseline) {
+                prolong.build(P);
+                restrict_rows.build(R);
+            }
             coarse=std::make_unique<Level>();
+            coarse->mode=mode;
             coarse->sweeps=sweeps;
             coarse->omega=omega;
             ap.build(A,P,AP);
@@ -180,13 +191,21 @@ struct Level {
         rap.update(R,AP,coarse->A);
         coarse->update(build,seeds);
     }
-    void cycle() {
+    void apply(Vec& in,Vec& out,PressureStats* stats) const {
+        if(mode==PressureMode::compact) packed.mul(A,diag,in,out,stats);
+        else rows.mul(A,in,out,mode==PressureMode::overlap,stats);
+    }
+    void cycle(PressureStats* stats=nullptr) {
         int n=A.rows.n;
+        const bool overlap=mode!=PressureMode::baseline;
+        double start=stats?MPI_Wtime():0.,wait_before=stats?stats->wait:0.;
         if(!coarse) {
             int m=A.rows.total;
             std::fill(work.begin(),work.end(),0.);
             std::copy_n(b.begin(),n,work.begin()+A.rows.first);
+            double t=stats?MPI_Wtime():0.;
             reduce(work.data(),m);
+            if(stats) stats->coarse_mpi+=MPI_Wtime()-t;
             for(int i=0;i<m;i++) {
                 for(int j=0;j<i;j++) work[i]-=dense[i*m+j]*work[j];
                 work[i]/=dense[i*m+i];
@@ -196,23 +215,33 @@ struct Level {
                 work[i]/=dense[i*m+i];
             }
             std::copy_n(work.begin()+A.rows.first,n,x.begin());
+            if(stats) self_seconds+=MPI_Wtime()-start;
             return;
         }
         for(int i=0;i<n;i++) x[i]=weight[i]*b[i];
         for(int pass=1;pass<=sweeps;pass++) {
-            A.mul(x,residual);
+            apply(x,residual,stats);
             for(int i=0;i<n;i++) {
                 residual[i]=b[i]-residual[i];
                 if(pass<sweeps) x[i]+=weight[i]*residual[i];
             }
         }
-        R.mul(residual,coarse->b);
-        coarse->cycle();
-        P.mul(coarse->x,tmp);
+        restrict_rows.mul(R,residual,coarse->b,overlap,stats);
+        if(stats) {
+            self_seconds+=MPI_Wtime()-start;
+            wait_seconds+=stats->wait-wait_before;
+        }
+        coarse->cycle(stats);
+        if(stats) {start=MPI_Wtime();wait_before=stats->wait;}
+        prolong.mul(P,coarse->x,tmp,overlap,stats);
         for(int i=0;i<n;i++) x[i]+=tmp[i];
         for(int pass=0;pass<sweeps;pass++) {
-            A.mul(x,tmp);
+            apply(x,tmp,stats);
             for(int i=0;i<n;i++) x[i]+=weight[i]*(b[i]-tmp[i]);
+        }
+        if(stats) {
+            self_seconds+=MPI_Wtime()-start;
+            wait_seconds+=stats->wait-wait_before;
         }
     }
 };
@@ -232,34 +261,84 @@ struct Pressure {
         root.A.val=s.val;
         root.update_smoother();
     }
-    SolveInfo solve(const Matrix& s,const Vec& rhs,Vec& dp,double tol,int cap) {
-        int n=s.rows.n;
-        r=rhs;
+    SolveInfo solve(const Matrix& s,const Vec& rhs,Vec& dp,double tol,int cap,
+                    PressureStats* stats=nullptr) {
+        const bool fast=root.mode!=PressureMode::baseline;
+        const int n=s.rows.n;
+        if(stats) {
+            *stats={};
+            for(Level* l=&root;l;l=l->coarse.get()) l->self_seconds=l->wait_seconds=0.;
+        }
+        // The hierarchy owns its RHS throughout the cycle. The optimized
+        // path updates it in place and avoids copying it on every iteration.
+        Vec& residual=fast?root.b:r;
+        residual=rhs;
         dp.assign(n,0.);
-        double b2=dot(r,r,n),old=0;
+        auto sum=[&](double local) {
+            double t=stats?MPI_Wtime():0.;
+            double result=global(local);
+            if(stats) stats->dots+=MPI_Wtime()-t;
+            return result;
+        };
+        auto inner=[&](const Vec& a,const Vec& b) {
+            double v=0;
+            for(int i=0;i<n;i++) v+=a[i]*b[i];
+            return sum(v);
+        };
+        double b2=inner(residual,residual),old=0;
         require(std::isfinite(b2),"nonfinite pressure RHS");
-        if(!b2) return {};
+        if(!b2) {
+            // The correction also reads ghost entries in the optimized path.
+            if(fast) dp.resize(s.halo.width(),0.);
+            return {};
+        }
         int it=0;
         while(it<cap) {
-            root.b=r;
-            root.cycle();
-            double rho=dot(r,root.x,n);
+            double t=stats?MPI_Wtime():0.;
+            if(!fast) root.b=residual;
+            root.cycle(stats);
+            if(stats) stats->cycle+=MPI_Wtime()-t;
+            double rho=inner(residual,root.x);
             require(rho>0 && std::isfinite(rho),"nonpositive AMG-PCG inner product");
-            if(!it) q.assign(n,0.);
-            double beta=it?rho/old:0;
-            for(int i=0;i<n;i++) q[i]=root.x[i]+beta*q[i];
-            s.mul(q,aq);
-            double den=dot(q,aq,n);
+            if(!it && fast) {
+                q.resize(n);
+                std::copy_n(root.x.begin(),n,q.begin());
+            } else {
+                if(!it) q.assign(n,0.);
+                double beta=it?rho/old:0;
+                for(int i=0;i<n;i++) q[i]=root.x[i]+beta*q[i];
+            }
+            t=stats?MPI_Wtime():0.;
+            // The fine preconditioner and S share a fixed graph, even when
+            // fine coefficients are lagged. Always use the current S values.
+            root.rows.mul(s,q,aq,fast,stats);
+            if(stats) stats->spmv+=MPI_Wtime()-t;
+            double den=inner(q,aq);
             require(den>0 && std::isfinite(den),"nonpositive pressure curvature");
             double alpha=rho/den;
-            for(int i=0;i<n;i++) {dp[i]+=alpha*q[i];r[i]-=alpha*aq[i];}
+            double norm2=0;
+            if(fast) {
+                for(int i=0;i<n;i++) {
+                    dp[i]+=alpha*q[i];
+                    residual[i]-=alpha*aq[i];
+                    norm2+=residual[i]*residual[i];
+                }
+                norm2=sum(norm2);
+            } else {
+                for(int i=0;i<n;i++) {dp[i]+=alpha*q[i];residual[i]-=alpha*aq[i];}
+                norm2=inner(residual,residual);
+            }
             old=rho;
             it++;
-            if(dot(r,r,n)<=tol*tol*b2) break;
+            if(norm2<=tol*tol*b2) break;
         }
-        s.mul(dp,aq);
-        for(int i=0;i<n;i++) r[i]=rhs[i]-aq[i];
-        return {it,std::sqrt(dot(r,r,n)/b2)};
+        // The full CSR check also leaves dp in Schur halo order.
+        double t=stats?MPI_Wtime():0.;
+        root.rows.mul(s,dp,aq,fast,stats);
+        for(int i=0;i<n;i++) residual[i]=rhs[i]-aq[i];
+        double rel=std::sqrt(inner(residual,residual)/b2);
+        if(stats) stats->check+=MPI_Wtime()-t;
+        return {it,rel};
     }
 };
 } // namespace dist

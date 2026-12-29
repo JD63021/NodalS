@@ -91,8 +91,45 @@ def memory_table(rows):
     print("Prep peak is the separate Python launcher's peak RSS through mesh preparation.")
 
 
+PRESSURE_MODES = ("baseline", "overlap", "compact")
+
+
+def pressure_details(history, sizes):
+    # The worker reduces accumulated local times once, outside the measured
+    # stages. Report arithmetic means across ranks and outer iterations.
+    def mean_ms(key):
+        return 1000.*sum(row[key] for row in history)/len(history)
+    fields = ("pcg", "correction", "cycle", "spmv", "check", "post", "wait",
+              "dots", "coarse_mpi", "corr_mpi")
+    times = {k: mean_ms("pr_"+k+"_s") for k in fields}
+    count = sum(row["pcg"] for row in history)
+    factor = len(history)/count if count else 0.
+    levels = []
+    for i, n in enumerate(sizes):
+        key = f"pr_l{i}"
+        levels.append(dict(rows=n, nnz=int(history[0][key+"_nnz"]),
+                           stored=int(history[0][key+"_stored"]),
+                           ghosts=int(history[0][key+"_ghosts"]),
+                           mean_ms=mean_ms(key+"_s"), wait_ms=mean_ms(key+"_wait_s")))
+    print("Pressure breakdown in ms per outer iteration, averaged over ranks")
+    print("   PCG    Correct   V-cycle   Schur mv   True check   Post    Wait    Dots  Coarse MPI  Corr MPI")
+    print(" ".join(f"{times[k]:{w}.3f}" for k,w in zip(fields,(7,9,9,10,12,6,7,7,11,9))))
+    print("MPI times are included in the operations above. Wait measures exposed halo wait.")
+    print("Level     Rows       A nnz      Stored      Ghosts   ms/cycle   wait/cycle")
+    for i, level in enumerate(levels):
+        print(f"{i:5d} {level['rows']:8d} {level['nnz']:11d} {level['stored']:11d} "
+              f"{level['ghosts']:11d} {level['mean_ms']*factor:10.4f} {level['wait_ms']*factor:12.4f}")
+    return dict(rank_mean_ms=times, levels=levels,
+                ms_per_cycle=times["cycle"]*factor if count else None)
+
+
 def run(c):
     validate(c)
+    mode = c.setdefault("pressure_mode", "baseline")
+    profile = c.setdefault("pressure_profile", False)
+    if mode not in PRESSURE_MODES or type(profile) is not bool:
+        raise ValueError("Invalid pressure_mode or pressure_profile")
+    print(f"Pressure mode {mode}, profiling {profile}", flush=True)
     fgs = c["scalar_solver"] == "fgs-fixed"
     ranks = c["ranks"]
     binary = LIB / "nodals_mpi"
@@ -127,6 +164,9 @@ def run(c):
               f"{100*overhead:.1f}% additional interface cells, setup {prepare_time:.2f} s",flush=True)
         cmd = [os.environ.get("MPIEXEC","mpiexec"),
                *shlex.split(os.environ.get("MPIEXEC_FLAGS","")), "-n",str(ranks),str(binary),str(tmp)]
+        cmd.extend(["--pressure-mode",mode])
+        if profile:
+            cmd.append("--pressure-profile")
         if memory is not None:
             cmd.append("--memory")
             launcher = linux_kib("/proc/self/status", ("VmRSS","VmHWM"))
@@ -152,7 +192,7 @@ def run(c):
                         row = json.loads(line[5:])
                         history.append(row)
                         if row["it"] == 1:
-                            if "momentum_refresh" not in row:
+                            if "pcg_s" not in row or (profile and "pr_pcg_s" not in row):
                                 raise RuntimeError("Old MPI executable. Rebuild with bash mpi/build.sh")
                             base = np.array([row["base_mom"],row["base_cont"]])
                         if row["checkpoint"] or row["vtu"]:
@@ -202,6 +242,10 @@ def run(c):
         memory.update(basis=basis, added_kib=added, host_after_kib=host_ram())
         result["memory"] = memory
         memory_table([result])
+    result.update(pressure_mode=mode, pcg_mean_ms=1000.*sum(r["pcg_s"] for r in history)/len(history),
+                  correction_mean_ms=1000.*sum(r["correction_s"] for r in history)/len(history))
+    if profile:
+        result["pressure_profile"] = pressure_details(history, levels)
     publish(out/"result.json",result)
     scalar_status="fixed scalar sweeps" if fgs else f"scalar misses {result['scalar_misses']}"
     print(f"Mean {result['mean_ms']:.2f} ms, median {result['median_ms']:.2f} ms, "
@@ -216,6 +260,8 @@ def main():
     p.add_argument("--sweep-order", choices=("local","colored"))
     p.add_argument("--momentum-refresh-every",type=int)
     p.add_argument("--memory",action="store_true",help="Report host, Python and MPI memory in MiB")
+    p.add_argument("--pressure-mode",choices=PRESSURE_MODES)
+    p.add_argument("--pressure-profile",action="store_true",help="Measure PCG, MPI and each AMG level")
     p.add_argument("--steps",type=int,help="Override the case and run this many fixed iterations")
     p.add_argument("--output")
     p.add_argument("--restart")
@@ -225,6 +271,10 @@ def main():
     c = json.loads(a.case.read_text())
     if a.memory:
         c["measure_memory"] = True
+    if a.pressure_mode:
+        c["pressure_mode"] = a.pressure_mode
+    if a.pressure_profile:
+        c["pressure_profile"] = True
     c.setdefault("ranks",4)
     c.setdefault("amg_sweeps",2)
     c.setdefault("amg_rebuild_every",10)

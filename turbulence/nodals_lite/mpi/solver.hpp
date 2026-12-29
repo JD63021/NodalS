@@ -68,10 +68,21 @@ struct Simple {
     Pressure pcg;
     vector<ColorSync> links;
     Vec u0,p0,forcing,rhs,dp;
+    Ids correction_index;
+    using FlowNode=std::array<double,4>;
+    vector<FlowNode> flow_send,flow_recv;
     void init(Mesh& h,const Options& cfg) {
         h.assemble(true);
         h.scalar(3);
         schur.build(h);
+        if(pcg.root.mode!=PressureMode::baseline) {
+            // Every pressure neighbor belongs to the wider Schur stencil.
+            // Use its halo mapping, not a prefix of the Schur ghost list.
+            correction_index.resize(h.m);
+            for(int j=0;j<h.m;j++) correction_index[j]=schur.S.halo.local(h.halo.gid(j));
+            flow_send.resize(h.halo.export_ids.size());
+            flow_recv.resize(h.halo.ghosts.size());
+        }
         pcg.root.sweeps=cfg.smoothing;
         pcg.root.omega=cfg.omega;
         for(int i=0;i<int(h.colors.size());i++) links.emplace_back(h,i);
@@ -103,17 +114,42 @@ struct Simple {
         // change, so the boundary actions enter the residual exactly once.
         for(int i=0;i<h.n;i++) rhs[i]=h.D.apply(i,h.u)-h.C.apply(i,h.p);
     }
-    double correct(Mesh& h,const Options& cfg) {
-        h.halo.sync(dp);
+    void sync_flow(Mesh& h) {
+        for(size_t q=0;q<flow_send.size();q++) {
+            int i=h.halo.export_ids[q];
+            flow_send[q]={h.u[i],h.u[h.m+i],h.u[2*h.m+i],h.p[i]};
+        }
+        h.halo.plan.move(flow_send.data(),flow_recv.data());
+        for(size_t q=0;q<flow_recv.size();q++) {
+            int i=h.n+int(q);
+            for(int a=0;a<3;a++) h.u[a*h.m+i]=flow_recv[q][a];
+            h.p[i]=flow_recv[q][3];
+        }
+    }
+    double correct(Mesh& h,const Options& cfg,PressureStats* stats=nullptr) {
+        bool fast=pcg.root.mode!=PressureMode::baseline;
+        if(!fast) {
+            double t=stats?MPI_Wtime():0.;
+            h.halo.sync(dp);
+            if(stats) stats->correction_mpi+=MPI_Wtime()-t;
+        }
         double sums[2]={};
         for(int i=0;i<h.n;i++) {
             if(!h.inlet[i]) {
-                Triple t;
-                for(int a=0;a<3;a++) {
-                    int r=a*h.m+i;
-                    t[a]=0;
-                    for(int q=h.G.row[r];q<h.G.row[r+1];q++)
-                        t[a]+=h.staticG[q]*dp[h.G.col[q]];
+                Triple t{};
+                if(fast) {
+                    // bt contains the same static gradient components in
+                    // scalar graph order. Load each corrected pressure once.
+                    for(int q=h.C.row[i];q<h.C.row[i+1];q++) {
+                        double value=dp[correction_index[h.C.col[q]]];
+                        for(int a=0;a<3;a++) t[a]+=schur.bt[q][a]*value;
+                    }
+                } else {
+                    for(int a=0;a<3;a++) {
+                        int r=a*h.m+i;
+                        for(int q=h.G.row[r];q<h.G.row[r+1];q++)
+                            t[a]+=h.staticG[q]*dp[h.G.col[q]];
+                    }
                 }
                 for(int a=0;a<3;a++) {
                     double v=0;
@@ -131,9 +167,14 @@ struct Simple {
             for(int a=0;a<3;a++) relax(h.u[a*h.m+i],u0[a*h.m+i]);
             relax(h.p[i],p0[i]);
         }
-        for(auto& link:links) link.sync(h);
-        h.halo.sync(h.p);
+        double t=stats?MPI_Wtime():0.;
+        if(fast) sync_flow(h);
+        else {
+            for(auto& link:links) link.sync(h);
+            h.halo.sync(h.p);
+        }
         reduce(sums,2);
+        if(stats) stats->correction_mpi+=MPI_Wtime()-t;
         return std::sqrt(sums[0]/std::max(sums[1],1.e-60));
     }
 };

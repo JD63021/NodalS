@@ -99,6 +99,35 @@ export MPIEXEC_FLAGS="--map-by core --bind-to core"
 python3 -u mpi/scale.py mpi/channel_fgs.case --momentum-refresh-every 2 --steps 12 --ranks 1 2 4 8 16
 ```
 
+## Comparing pressure solve and correction
+
+The default `baseline` keeps the original pressure algorithm. The two experimental modes use the same pressure tolerance, PCG cap, FP64 vectors, AMG transfer operators and refresh schedule. Both check the final residual against the full current Schur operator.
+
+- `overlap` posts neighbor exchanges before processing rows with entirely local columns. It then waits and processes boundary rows. This applies to Schur products, AMG smoothers and both grid transfers. PCG updates the root right-hand side in place and accumulates the residual norm while updating the residual.
+- `compact` includes those changes and uses an additional sparse representation for AMG smoothing. On the symmetric Schur and Galerkin operators, it stores one local off-diagonal triangle, applies both contributions locally and keeps the full off-rank stencil. Local accumulation order can change roundoff. The packed values refresh with their own level. Full matrices remain available for Galerkin updates and PCG, so the extra representation costs memory and setup time.
+- Both experimental modes reuse the pressure increment halo from the true residual check. A precomputed index maps mesh neighbors to the wider Schur stencil. One pass applies all three components of the static gradient. One neighbor exchange synchronizes all four corrected flow fields.
+
+Rebuild after pulling. Run the small distributed operator checks, then compare all three modes at fixed ownership on the 1,997,028-tet channel. The first command block assumes the working directory is `turbulence/nodals_lite` and Open MPI is installed.
+
+```bash
+export MPIEXEC_FLAGS="--map-by core --bind-to core"
+NATIVE=1 bash mpi/build.sh &&
+mpiexec --map-by core --bind-to core -n 4 build/cpu_mpi/test_amg &&
+python3 -u mpi/scale.py mpi/channel_fgs.case --channel 198 41 41 \
+    --momentum-refresh-every 2 --steps 12 --ranks 4 16 --compare-pressure --memory
+```
+
+`--compare-pressure` runs baseline, overlap and compact in sequence for each rank count. Each has its own result directory. Speedup and field differences refer to that rank count's baseline. `scaling.json` records timings, iteration counts, tolerances missed, memory when requested, and relative L2 differences for velocity, pressure, k, τ and eddy viscosity. Compare the total time and PCG count as well as time per cycle. Repeat close results before selecting a mode.
+
+For a single mode use `--pressure-mode baseline|overlap|compact` with `run.py` or `scale.py`. Add `--pressure-profile` for the detailed tables. The equivalent case keys are `pressure_mode` and `pressure_profile`. Comparison mode enables the profile automatically.
+
+### Reading the pressure profile
+
+- The main table uses the maximum across ranks separately for each stage. PCG and correction maxima may occur on different ranks. The AMG update column includes building and refreshing preconditioner data, including packing. The V-cycle runs inside PCG.
+- The detailed table averages across ranks and outer iterations. PCG includes V-cycles, Schur search-direction products, vector work, dot products and a true residual check. The check includes the final full matrix multiply. Correction includes relaxation, synchronization and the field-change norm.
+- The MPI columns are nested times. Post covers packing and starting PCG halo exchanges. Wait is time in the corresponding waits. Dots covers PCG scalar reductions, including the last norm. Coarse MPI covers the terminal right-hand-side reduction. Corr MPI includes packing, synchronization and the change reduction. Waiting can include load imbalance. Timers alone do not measure memory bandwidth.
+- The level table gives the global number of rows, matrix entries, smoother entries read per multiply and ghost indices. The terminal level uses dense Cholesky and reports its original matrix count. Times are per V-cycle, excluding child levels. Nonterminal levels include their own transfers and smoothing. Halo wait is part of each level time. Diagnostics are reduced together after the production timer stops.
+
 ## Measuring RAM on the 998,514-tet channel
 
 After rebuilding the worker, run from `turbulence/nodals_lite`. This grid has 176,400 nodes and uses the case's existing grading. The target is a fixed-step throughput and memory comparison.
@@ -148,10 +177,10 @@ mpiexec -n 4 build/cpu_mpi/test_sweeps
 mpiexec -n 4 build/cpu_mpi/test_amg
 python3 mpi/verify.py --ranks 4
 python3 mpi/verify.py --ranks 8
-python3 mpi/verify.py --fgs --ranks 4
+python3 mpi/verify.py --fgs --ranks 4 --pressure
 ```
 
-The sweep test compares all flow blocks, wall loads, both scalar matrices and right-hand sides against native assembly. On AVX2 builds it also checks viscosity projection. Groups of nine distinct skew tetrahedra cover all four single-face orientations, interior cells, multi-wall cells and incomplete batches. Use both `TEST_SWEEPS=1` and `NATIVE=1` when testing AVX2. It also compares both orderings with an independent serial calculation, including fixed values and true scalar residuals. The AMG test checks transfer adjointness, Galerkin products, reuse, fine and full numeric refresh and true residuals for a known solution. It also exercises a rank with no rows. The RANS test compares all five fields against one rank, verifies refresh cadence, reads the output and repartitions a restart. The `--fgs` test bounds each colored field's relative L2 rank difference by the channel's outer tolerance of 0.001. It checks local repeatability at fixed ownership to 1e-12 with unequal k and τ sweep counts, independent momentum and AMG refresh intervals, and different diagnostic frequencies. The original tight test keeps its 1e-5 bound. To compare with an M5 channel checkpoint, use `--steps 60 --reference PATH` with the matching settings.
+The sweep test compares all flow blocks, wall loads, both scalar matrices and right-hand sides against native assembly. On AVX2 builds it also checks viscosity projection. Groups of nine distinct skew tetrahedra cover all four single-face orientations, interior cells, multi-wall cells and incomplete batches. Use both `TEST_SWEEPS=1` and `NATIVE=1` when testing AVX2. It also compares both orderings with an independent serial calculation, including fixed values and true scalar residuals. With `--pressure` the RANS test compares all five fields from both experimental modes with the baseline at the same rank count. The AMG test exercises all three modes, checks zero right-hand sides, pressure ghost values and smoother actions against full CSR, and verifies transfer adjointness, Galerkin products, reuse, fine and full numeric refresh and true residuals for a known solution. It also exercises a rank with no rows. The RANS test compares all five fields against one rank, verifies refresh cadence, reads the output and repartitions a restart. The `--fgs` test bounds each colored field's relative L2 rank difference by the channel's outer tolerance of 0.001. It checks local repeatability at fixed ownership to 1e-12 with unequal k and τ sweep counts, independent momentum and AMG refresh intervals, and different diagnostic frequencies. The original tight test keeps its 1e-5 bound. To compare with an M5 channel checkpoint, use `--steps 60 --reference PATH` with the matching settings.
 
 ### AVX2 comparison on 115,200 tetrahedra
 

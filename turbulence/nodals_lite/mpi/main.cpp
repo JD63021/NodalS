@@ -114,7 +114,43 @@ void memory_sample(const char* phase) {
     MPI_Barrier(MPI_COMM_WORLD);
 }
 
-int run(const std::string& dir,bool memory) {
+// One batched sum AFTER the production timers. Rank means keep nested
+// timings comparable. The existing stage maxima remain available separately.
+void pressure_report(Record& log,const Level& root,const PressureStats& stats,
+                     double pcg,double correction,bool first) {
+    Vec values{pcg,correction,stats.cycle,stats.spmv,stats.check,stats.post,
+               stats.wait,stats.dots,stats.coarse_mpi,stats.correction_mpi};
+    for(auto l=&root;l;l=l->coarse.get()) {
+        values.push_back(l->self_seconds);
+        values.push_back(l->wait_seconds);
+        if(first) {
+            values.push_back(double(l->A.val.size()));
+            double stored=double(l->A.val.size());
+            if(l->coarse && l->mode==PressureMode::compact)
+                stored=double(l->packed.values.size()+l->packed.remote_values.size()+l->diag.size());
+            values.push_back(stored);
+            values.push_back(double(l->A.halo.ghosts.size()));
+        }
+    }
+    reduce(values.data(),int(values.size()));
+    const char* labels[]={"pr_pcg_s","pr_correction_s","pr_cycle_s","pr_spmv_s","pr_check_s",
+                          "pr_post_s","pr_wait_s","pr_dots_s","pr_coarse_mpi_s","pr_corr_mpi_s"};
+    size_t i=0;
+    for(auto name:labels) log.put(name,values[i++]/size);
+    int depth=0;
+    for(auto l=&root;l;l=l->coarse.get()) {
+        std::string key="pr_l"+std::to_string(depth++);
+        log.put((key+"_s").c_str(),values[i++]/size);
+        log.put((key+"_wait_s").c_str(),values[i++]/size);
+        if(first) {
+            log.put((key+"_nnz").c_str(),values[i++]);
+            log.put((key+"_stored").c_str(),values[i++]);
+            log.put((key+"_ghosts").c_str(),values[i++]);
+        }
+    }
+}
+
+int run(const std::string& dir,bool memory,PressureMode mode,bool profile) {
     if(memory) memory_sample("mpi_init");
     double start=MPI_Wtime();
     Mesh h;
@@ -124,6 +160,7 @@ int run(const std::string& dir,bool memory) {
     h.input(dir+"/rank"+std::to_string(rank),cfg.local);
     Simple solver;
     Transport transport;
+    solver.pcg.root.mode=mode;
     solver.init(h,cfg);
     if(!cfg.restart) h.project(1.);
     auto& pressure=solver.pcg;
@@ -158,9 +195,12 @@ int run(const std::string& dir,bool memory) {
         bool refresh=(step-1)%cfg.interval==0;
         if(refresh) pressure.refresh(schur.S,h.orig,step==1);
         else if(cfg.refresh_fine) pressure.refresh_fine(schur.S);
+        PressureStats detail;
+        PressureStats* stats=profile?&detail:nullptr;
         double c=MPI_Wtime();
-        auto ps=pressure.solve(schur.S,solver.rhs,solver.dp,cfg.ptol,cfg.pcap);
-        double flow=solver.correct(h,cfg);
+        auto ps=pressure.solve(schur.S,solver.rhs,solver.dp,cfg.ptol,cfg.pcap,stats);
+        double solved=MPI_Wtime();
+        double flow=solver.correct(h,cfg,stats);
         double d=MPI_Wtime();
         h.scalar(0);
         double k_assembled=MPI_Wtime();
@@ -177,15 +217,16 @@ int run(const std::string& dir,bool memory) {
         double end=MPI_Wtime();
         double timing[]={end-start,a-start,b-a,c-b,d-c,e-d,end-e,
                          k_assembled-d,k_solved-k_assembled,tau_assembled-k_solved,e-tau_assembled,
-                         h.bulk_seconds,h.wall_seconds};
+                         h.bulk_seconds,h.wall_seconds,solved-c,d-solved};
         constexpr int nt=sizeof(timing)/sizeof(timing[0]);
         reduce(timing,nt,MPI_MAX);
         const char* labels[]={"production_seconds","assembly_s","schur_predictor_s","amg_setup_s",
                               "pressure_correction_s","transport_s","projection_s",
                               "k_assembly_s","k_solve_s","tau_assembly_s","tau_solve_s",
-                              "bulk_assembly_s","wall_assembly_s"};
+                              "bulk_assembly_s","wall_assembly_s","pcg_s","correction_s"};
         static_assert(sizeof(labels)/sizeof(labels[0])==nt);
         for(int j=0;j<nt;j++) log.put(labels[j],timing[j]);
+        if(profile) pressure_report(log,pressure.root,detail,solved-c,d-solved,step==1);
         log.put("assembly_avx2",avx2);
         log.put("momentum_refresh",int(update));
         log.put("amg_refresh",int(refresh));
@@ -250,9 +291,22 @@ int main(int argc,char** argv) {
     MPI_Comm_size(MPI_COMM_WORLD,&dist::size);
     MPI_Comm_rank(MPI_COMM_WORLD,&dist::rank);
     try {
-        bool memory=argc==3 && std::string(argv[2])=="--memory";
-        dist::require(argc==2 || memory,"expected prepared partition directory and optional --memory");
-        dist::run(argv[1],memory);
+        dist::require(argc>=2,"expected prepared partition directory");
+        bool memory=false,profile=false;
+        auto mode=dist::PressureMode::baseline;
+        for(int i=2;i<argc;i++) {
+            std::string arg=argv[i];
+            if(arg=="--memory") memory=true;
+            else if(arg=="--pressure-profile") profile=true;
+            else if(arg=="--pressure-mode" && i+1<argc) {
+                std::string choice=argv[++i];
+                if(choice=="baseline") mode=dist::PressureMode::baseline;
+                else if(choice=="overlap") mode=dist::PressureMode::overlap;
+                else if(choice=="compact") mode=dist::PressureMode::compact;
+                else throw std::runtime_error("unknown pressure mode");
+            } else throw std::runtime_error("unknown worker argument "+arg);
+        }
+        dist::run(argv[1],memory,mode,profile);
     } catch(const std::exception& e) {
         std::cerr<<"NodalS MPI rank "<<dist::rank<<": "<<e.what()<<std::endl;
         MPI_Abort(MPI_COMM_WORLD,1);

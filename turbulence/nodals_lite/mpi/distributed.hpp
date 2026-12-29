@@ -71,7 +71,7 @@ struct Exchange {
         for(int p=0;p<size;p++) if(ns[p]||nr[p]) peers.push_back(p);
         requests.resize(2*peers.size());
     }
-    template<class T> void move(const T *from,T *to) const {
+    template<class T> int post(const T *from,T *to) const {
         static_assert(std::is_trivially_copyable_v<T>);
         int q=0;
         for(int p:peers) if(recv[p+1]!=recv[p]) {
@@ -84,7 +84,13 @@ struct Exchange {
             require(bytes<=INT32_MAX,"send exceeds MPI count");
             MPI_Isend(from+send[p],int(bytes),MPI_BYTE,p,13,MPI_COMM_WORLD,&requests[q++]);
         }
-        if(q) MPI_Waitall(q,requests.data(),MPI_STATUSES_IGNORE);
+        return q;
+    }
+    void wait(int count) const {
+        if(count) MPI_Waitall(count,requests.data(),MPI_STATUSES_IGNORE);
+    }
+    template<class T> void move(const T *from,T *to) const {
+        wait(post(from,to));
     }
 };
 
@@ -118,10 +124,13 @@ struct Halo {
     }
     int gid(int j) const {return j<own.n?own.first+j:ghosts[j-own.n];}
     // x storage is [owned, ghost]. Reuse send buffers on every Krylov step.
-    void sync(Vec& x) const {
+    int post(Vec& x) const {
         x.resize(width());
         for(size_t j=0;j<export_ids.size();j++) buf[j]=x[export_ids[j]];
-        plan.move(buf.data(),ghosts.empty()?nullptr:x.data()+own.n);
+        return plan.post(buf.data(),ghosts.empty()?nullptr:x.data()+own.n);
+    }
+    void sync(Vec& x) const {
+        plan.wait(post(x));
     }
     template<class T> void sync_items(vector<T>& x) const {
         x.resize(width());
