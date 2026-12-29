@@ -1,5 +1,6 @@
 #include "solver.hpp"
 #include <iomanip>
+#include <fstream>
 #include <filesystem>
 #include <sstream>
 #include <sys/resource.h>
@@ -81,7 +82,40 @@ void snapshot(const Mesh& h,const std::string& dir,int it) {
     }
 }
 
-int run(const std::string& dir) {
+// Synchronized snapshots outside setup and production timers. PSS counts
+// a proportional share of shared mappings. Summed RSS can double-count them.
+void memory_sample(const char* phase) {
+    MPI_Barrier(MPI_COMM_WORLD);
+    long long rss=-1,pss=-1;
+    std::string line;
+    std::ifstream in("/proc/self/smaps_rollup");
+    while(std::getline(in,line)) {
+        if(line.rfind("Rss:",0)==0) std::istringstream(line.substr(4))>>rss;
+        if(line.rfind("Pss:",0)==0) std::istringstream(line.substr(4))>>pss;
+    }
+    if(rss<0) {
+        std::ifstream status("/proc/self/status");
+        while(std::getline(status,line))
+            if(line.rfind("VmRSS:",0)==0) std::istringstream(line.substr(6))>>rss;
+    }
+    struct rusage usage{};
+    getrusage(RUSAGE_SELF,&usage);
+    long long peak=usage.ru_maxrss;
+#ifdef __APPLE__
+    peak/=1024;
+#endif
+    // Rank peaks may occur at different times. Report their sum separately.
+    long long local[]={rss,pss,peak,rss<0,pss<0},total[5]{},largest=0;
+    MPI_Reduce(local,total,5,MPI_LONG_LONG_INT,MPI_SUM,0,MPI_COMM_WORLD);
+    MPI_Reduce(&peak,&largest,1,MPI_LONG_LONG_INT,MPI_MAX,0,MPI_COMM_WORLD);
+    if(!rank)
+        std::cout<<"MEMORY "<<phase<<" "<<(total[3]?-1:total[0])<<" "
+                 <<(total[4]?-1:total[1])<<" "<<total[2]<<" "<<largest<<std::endl;
+    MPI_Barrier(MPI_COMM_WORLD);
+}
+
+int run(const std::string& dir,bool memory) {
+    if(memory) memory_sample("mpi_init");
     double start=MPI_Wtime();
     Mesh h;
     Options cfg;
@@ -103,6 +137,7 @@ int run(const std::string& dir) {
 #endif
     if(!rank) std::cout<<(avx2?"AVX2 assembly (4 SST / 8 BF3 cells)":"Portable assembly")<<std::endl;
     if(!rank) std::cout<<"SETUP "<<setup<<std::endl;
+    if(memory) memory_sample("setup");
     for(int step=1;step<=cfg.steps;step++) {
         Record log;
         log.put("it",step);
@@ -191,7 +226,10 @@ int run(const std::string& dir) {
         bool last=converged || step==cfg.steps;
         bool save=last || (cfg.checkpoint && step%cfg.checkpoint==0);
         bool vtu=cfg.vtu && (last || step%cfg.vtu==0);
+        if(memory && step==1) memory_sample("first_step");
+        if(memory && last) memory_sample("last_step");
         if(save || vtu) snapshot(h,dir,step);
+        if(memory && last) memory_sample("after_output");
         log.put("checkpoint",int(save));
         log.put("vtu",int(vtu));
         log.put("converged",int(converged));
@@ -212,8 +250,9 @@ int main(int argc,char** argv) {
     MPI_Comm_size(MPI_COMM_WORLD,&dist::size);
     MPI_Comm_rank(MPI_COMM_WORLD,&dist::rank);
     try {
-        dist::require(argc==2,"expected prepared partition directory");
-        dist::run(argv[1]);
+        bool memory=argc==3 && std::string(argv[2])=="--memory";
+        dist::require(argc==2 || memory,"expected prepared partition directory and optional --memory");
+        dist::run(argv[1],memory);
     } catch(const std::exception& e) {
         std::cerr<<"NodalS MPI rank "<<dist::rank<<": "<<e.what()<<std::endl;
         MPI_Abort(MPI_COMM_WORLD,1);

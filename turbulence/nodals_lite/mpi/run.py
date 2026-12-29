@@ -54,6 +54,43 @@ def output_state(case, folder, tmp, row, base):
     path.unlink()
 
 
+def linux_kib(path, keys):
+    try:
+        lines = Path(path).read_text().splitlines()
+    except OSError:
+        return {key: None for key in keys}
+    values = {}
+    for line in lines:
+        name, _, item = line.partition(":")
+        if name in keys and item.split() and item.split()[0].isdigit():
+            values[name] = int(item.split()[0])
+    return {key: values.get(key) for key in keys}
+
+
+def host_ram():
+    return linux_kib("/proc/meminfo", ("MemTotal","MemAvailable","SwapTotal","SwapFree"))
+
+
+def mib(kib):
+    return "-" if kib is None else f"{kib/1024:.1f}"
+
+
+def memory_table(rows):
+    print("RAM in MiB across MPI workers. Added = last step minus MPI context.")
+    print("Ranks  Basis    Context      Setup     Step 1       Last      Added  Peak sum  Max rank  Prep peak")
+    for row in rows:
+        info = row["memory"]
+        worker = info["workers"]
+        keys = ("mpi_init","setup","first_step","last_step")
+        basis = info["basis"]
+        values = [worker[key][basis] for key in keys]
+        values += [info["added_kib"],worker["after_output"]["sum_peak_rss_kib"],
+                   worker["after_output"]["max_peak_rss_kib"],info["prep_peak_rss_kib"]]
+        print(f"{row['ranks']:5d}  {basis[:3].upper():>5}" + "".join(f"{mib(x):>11}" for x in values))
+    print("Peak sum adds individual RSS peaks, which can occur at different times and include shared pages.")
+    print("Prep peak is the separate Python launcher's peak RSS through mesh preparation.")
+
+
 def run(c):
     validate(c)
     fgs = c["scalar_solver"] == "fgs-fixed"
@@ -66,6 +103,12 @@ def run(c):
           f"pressure PCG rtol {c['pressure_rtol']:g} cap {c['pressure_maxiter']}, "
           + (f"fixed k/tau sweeps {c['k_sweeps']}/{c['tau_sweeps']}" if fgs else
              f"k/tau BiCGStab rtol {c['scalar_rtol']:g}"),flush=True)
+    memory = None
+    if c.get("measure_memory", False):
+        before = host_ram()
+        memory = dict(host_before_kib=before, workers={})
+        print(f"Host before mesh (MiB)  total {mib(before['MemTotal'])}  "
+              f"available {mib(before['MemAvailable'])}  free swap {mib(before['SwapFree'])}", flush=True)
     start = time.perf_counter()
     case = Case(c)
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
@@ -84,11 +127,23 @@ def run(c):
               f"{100*overhead:.1f}% additional interface cells, setup {prepare_time:.2f} s",flush=True)
         cmd = [os.environ.get("MPIEXEC","mpiexec"),
                *shlex.split(os.environ.get("MPIEXEC_FLAGS","")), "-n",str(ranks),str(binary),str(tmp)]
+        if memory is not None:
+            cmd.append("--memory")
+            launcher = linux_kib("/proc/self/status", ("VmRSS","VmHWM"))
+            memory.update(prep_peak_rss_kib=launcher["VmHWM"],launcher_ready_rss_kib=launcher["VmRSS"],
+                          host_ready_kib=host_ram())
+            print(f"Python after preparation (MiB)  resident {mib(launcher['VmRSS'])}  "
+                  f"peak {mib(launcher['VmHWM'])}", flush=True)
         with subprocess.Popen(cmd,stdout=subprocess.PIPE,text=True,bufsize=1) as proc, \
                 (out/"history.jsonl").open("w",buffering=1) as trace:
             try:
                 for line in proc.stdout:
-                    if line.startswith("SETUP "):
+                    if memory is not None and line.startswith("MEMORY "):
+                        _, phase, *data = line.split()
+                        rss, pss, peak_sum, peak_max = (int(x) if int(x)>=0 else None for x in data)
+                        memory["workers"][phase] = dict(rss_kib=rss, pss_kib=pss,
+                            sum_peak_rss_kib=peak_sum, max_peak_rss_kib=peak_max)
+                    elif line.startswith("SETUP "):
                         setup = float(line.split()[1])
                     elif line.startswith("LEVELS "):
                         levels = list(map(int,line.split()[1:]))
@@ -137,6 +192,16 @@ def run(c):
                   scalar_misses=None if fgs else sum(r[s+"_true_rtol"]>c["scalar_rtol"]
                                                       for r in history for s in ("k","tau")),
                   amg_refreshes=sum(r["amg_refresh"] for r in history))
+    if memory is not None:
+        workers = memory["workers"]
+        if set(workers) != {"mpi_init","setup","first_step","last_step","after_output"}:
+            raise RuntimeError("Missing MPI memory samples. Rebuild with bash mpi/build.sh")
+        basis = "pss_kib" if all(s["pss_kib"] is not None for s in workers.values()) else "rss_kib"
+        start_ram, end_ram = workers["mpi_init"][basis], workers["last_step"][basis]
+        added = None if start_ram is None or end_ram is None else end_ram-start_ram
+        memory.update(basis=basis, added_kib=added, host_after_kib=host_ram())
+        result["memory"] = memory
+        memory_table([result])
     publish(out/"result.json",result)
     scalar_status="fixed scalar sweeps" if fgs else f"scalar misses {result['scalar_misses']}"
     print(f"Mean {result['mean_ms']:.2f} ms, median {result['median_ms']:.2f} ms, "
@@ -150,6 +215,7 @@ def main():
     p.add_argument("--ranks",type=int)
     p.add_argument("--sweep-order", choices=("local","colored"))
     p.add_argument("--momentum-refresh-every",type=int)
+    p.add_argument("--memory",action="store_true",help="Report host, Python and MPI memory in MiB")
     p.add_argument("--steps",type=int,help="Override the case and run this many fixed iterations")
     p.add_argument("--output")
     p.add_argument("--restart")
@@ -157,6 +223,8 @@ def main():
     p.add_argument("--channel",nargs=3,type=int,metavar=("NX","NY","NZ"))
     a = p.parse_args()
     c = json.loads(a.case.read_text())
+    if a.memory:
+        c["measure_memory"] = True
     c.setdefault("ranks",4)
     c.setdefault("amg_sweeps",2)
     c.setdefault("amg_rebuild_every",10)

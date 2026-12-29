@@ -99,6 +99,28 @@ export MPIEXEC_FLAGS="--map-by core --bind-to core"
 python3 -u mpi/scale.py mpi/channel_fgs.case --momentum-refresh-every 2 --steps 12 --ranks 1 2 4 8 16
 ```
 
+## Measuring RAM on the 998,514-tet channel
+
+After rebuilding the worker, run from `turbulence/nodals_lite`. This grid has 176,400 nodes and uses the case's existing grading. The target is a fixed-step throughput and memory comparison.
+
+```bash
+NATIVE=1 bash mpi/build.sh
+export MPIEXEC_FLAGS="--map-by core --bind-to core"
+python3 -u mpi/scale.py mpi/channel_fgs.case --channel 99 41 41 \
+    --steps 12 --ranks 1 2 4 8 16 --momentum-refresh-every 2 --memory
+```
+
+`--memory` works with both `run.py` and `scale.py`. A case can also set `measure_memory` to true. Values printed in MiB are saved in KiB under `memory` in `result.json` and `scaling.json`.
+
+- **Host and preparation** — Linux total and available RAM and free swap on the launch host before mesh generation. Python resident memory and its high-water mark through preparation are separate from the MPI worker figures. These readings exclude the parent scaling driver and the MPI launcher. Host availability also reflects unrelated processes and filesystem caching.
+- **Context** — all worker processes just after MPI initialization, before reading the mesh.
+- **Setup** — after mesh input, matrix allocation and static setup, before the first pressure hierarchy build.
+- **Step 1 and Last** — first and final steps including the pressure hierarchy and solution arrays, before writing that step's checkpoint. **Added** is Last minus Context. It estimates the incremental resident memory retained by the solver.
+- **Basis** — aggregate proportional set size (PSS) from Linux `smaps_rollup` shares the cost of a shared page across its users. If unavailable on any rank, aggregate resident set size (RSS) can count shared pages repeatedly. A dash indicates missing data.
+- **Peak sum and Max rank** — sum and maximum of individual rank peak RSS through final output. Their sum is a conservative sizing figure because peaks may occur at different times. The JSON also records these high-water marks at earlier stages. The snapshots do not measure a simultaneous peak PSS.
+
+Memory collection synchronizes the ranks outside the setup and production timers. It adds elapsed time to the job. The default run skips these snapshots.
+
 ## Controls and output
 
 - `ranks` or `--ranks` sets MPI processes. `MPIEXEC` changes the launcher executable. `MPIEXEC_FLAGS` supplies extra launcher options.

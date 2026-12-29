@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import datetime
-from run import ROOT, np, publish
+from run import ROOT, np, publish, memory_table
 
 STAGES = ("assembly_s", "schur_predictor_s", "amg_setup_s", "pressure_correction_s",
           "k_assembly_s", "k_solve_s", "tau_assembly_s", "tau_solve_s", "projection_s")
@@ -35,6 +35,7 @@ def main():
     p.add_argument("--channel", nargs=3, type=int)
     p.add_argument("--sweep-order", choices=("local","colored"))
     p.add_argument("--momentum-refresh-every", type=int)
+    p.add_argument("--memory", action="store_true", help="Compare host, Python and MPI RAM")
     p.add_argument("--output",type=Path,default=Path("results/mpi_scale"))
     args = p.parse_args()
     if min(args.ranks)<1 or len(set(args.ranks))!=len(args.ranks) or args.steps<1:
@@ -46,6 +47,8 @@ def main():
     for n in args.ranks:
         cmd = [sys.executable,str(ROOT/"mpi/run.py"),str(args.case),"--steps",str(args.steps),
                "--ranks",str(n),"--output",str(out)]
+        if args.memory:
+            cmd.append("--memory")
         if args.channel:
             cmd += ["--channel",*map(str,args.channel)]
         if args.sweep_order:
@@ -88,6 +91,8 @@ def main():
                    flux_error_pct=result["outlet_flux_error_pct"],
                    amg_build_ms=1000*steps[0]["amg_setup_s"],
                    pressure_median_ms=1000*float(np.median([s["pressure_correction_s"] for s in steps])))
+        if "memory" in result:
+            row.update(memory=result["memory"], nodes=result["nodes"], tets=result["tets"])
         runs.append(row)
         publish(out/"scaling.json",runs)
     print(f"GS order {runs[0]['sweep_order']}, scalars {runs[0]['scalar_solver']}. "
@@ -116,6 +121,8 @@ def main():
             reached = (f"step {r['first_change_step']}, {r['production_to_change_s']:.3f} s"
                        if r["first_change_step"] is not None else "threshold not reached")
             print(f"{r['ranks']:5d} ranks   {reached}")
+    if all("memory" in row for row in runs):
+        memory_table(runs)
     print("Scaling results",out/"scaling.json")
 
 
